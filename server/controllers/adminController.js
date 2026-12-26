@@ -1,0 +1,770 @@
+import { slugify } from '../../shared/index.js';
+import { getSupabaseAdmin } from '../config/supabase.js';
+import { logAdminAction } from '../services/auditService.js';
+import {
+  createShortLivedPrescriptionUrl,
+  uploadPublicBucketImage,
+} from '../services/storageService.js';
+import { AppError } from '../utils/AppError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+
+export const getAdminProfile = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: {
+      profile: req.profile,
+    },
+  });
+});
+
+export const getDashboardStats = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [
+    productsRes,
+    ordersRes,
+    pendingReviewsRes,
+    appointmentsRes,
+    recentOrdersRes,
+    categoriesRes,
+  ] = await Promise.all([
+    supabase.from('products').select('id, is_published, stock_quantity, category_id'),
+    supabase.from('order_enquiries').select('id, status, estimated_total, created_at'),
+    supabase.from('reviews').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase
+      .from('appointments')
+      .select('id, appointment_date, status')
+      .gte('appointment_date', today)
+      .in('status', ['pending', 'confirmed']),
+    supabase
+      .from('order_enquiries')
+      .select('id, order_reference, customer_name, customer_mobile, estimated_total, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(8),
+    supabase.from('categories').select('id, name'),
+  ]);
+
+  const products = productsRes.data || [];
+  const orders = ordersRes.data || [];
+  const categories = categoriesRes.data || [];
+
+  const totalProducts = products.length;
+  const publishedProducts = products.filter((p) => p.is_published).length;
+  const draftProducts = totalProducts - publishedProducts;
+  const lowStockProducts = products.filter((p) => p.stock_quantity <= 5).length;
+
+  const newOrderEnquiries = orders.filter((o) => o.status === 'new').length;
+  const pendingConfirmations = orders.filter((o) => o.status === 'new' || o.status === 'contacted').length;
+
+  const categoryBreakdown = categories.map((cat) => ({
+    name: cat.name,
+    count: products.filter((p) => p.category_id === cat.id).length,
+  }));
+
+  res.json({
+    success: true,
+    data: {
+      metrics: {
+        totalProducts,
+        publishedProducts,
+        draftProducts,
+        lowStockProducts,
+        newOrderEnquiries,
+        pendingConfirmations,
+        pendingReviews: pendingReviewsRes.count || 0,
+        upcomingAppointments: (appointmentsRes.data || []).length,
+      },
+      recentOrderEnquiries: recentOrdersRes.data || [],
+      categoryBreakdown,
+    },
+  });
+});
+
+export const adminListProducts = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('products')
+    .select('*, categories(id, name), brands(id, name), product_images(id, image_url, storage_path, sort_order, is_primary)')
+    .order('created_at', { ascending: false });
+
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminCreateProduct = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const p = req.validatedBody;
+  if (p.discountedPrice > p.originalPrice) {
+    throw new AppError('Discounted price cannot exceed original price.', 400, 'INVALID_PRICE');
+  }
+
+  const slug = p.slug ? slugify(p.slug) : `${slugify(p.name)}-${slugify(p.sku)}`;
+
+  const { data, error } = await supabase
+    .from('products')
+    .insert({
+      name: p.name,
+      name_te: p.nameTe,
+      slug,
+      sku: p.sku.toUpperCase(),
+      brand_id: p.brandId || null,
+      brand_name: p.brandName,
+      category_id: p.categoryId,
+      short_description: p.shortDescription,
+      short_description_te: p.shortDescriptionTe,
+      description: p.description,
+      description_te: p.descriptionTe,
+      frame_shape: p.frameShape,
+      frame_color: p.frameColor,
+      frame_material: p.frameMaterial,
+      dimensions: p.dimensions,
+      original_price: p.originalPrice,
+      discounted_price: p.discountedPrice,
+      stock_quantity: p.stockQuantity,
+      is_published: p.isPublished,
+      is_featured: p.isFeatured,
+      is_new_arrival: p.isNewArrival,
+      warranty_info: p.warrantyInfo,
+      care_instructions: p.careInstructions,
+    })
+    .select('*')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'PRODUCT_CREATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'CREATE_PRODUCT',
+    entityType: 'product',
+    entityId: data.id,
+    details: { sku: data.sku, name: data.name },
+  });
+
+  res.status(201).json({ success: true, data });
+});
+
+export const adminUpdateProduct = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const body = req.body;
+
+  const updates = {};
+  const fieldMap = {
+    name: 'name',
+    nameTe: 'name_te',
+    slug: 'slug',
+    sku: 'sku',
+    brandId: 'brand_id',
+    brandName: 'brand_name',
+    categoryId: 'category_id',
+    shortDescription: 'short_description',
+    shortDescriptionTe: 'short_description_te',
+    description: 'description',
+    descriptionTe: 'description_te',
+    frameShape: 'frame_shape',
+    frameColor: 'frame_color',
+    frameMaterial: 'frame_material',
+    dimensions: 'dimensions',
+    originalPrice: 'original_price',
+    discountedPrice: 'discounted_price',
+    stockQuantity: 'stock_quantity',
+    isPublished: 'is_published',
+    isFeatured: 'is_featured',
+    isNewArrival: 'is_new_arrival',
+    warrantyInfo: 'warranty_info',
+    careInstructions: 'care_instructions',
+  };
+
+  for (const [camel, snake] of Object.entries(fieldMap)) {
+    if (body[camel] !== undefined) {
+      updates[snake] = camel === 'sku' ? String(body[camel]).toUpperCase() : body[camel];
+    }
+  }
+
+  if (
+    updates.original_price !== undefined &&
+    updates.discounted_price !== undefined &&
+    Number(updates.discounted_price) > Number(updates.original_price)
+  ) {
+    throw new AppError('Discounted price cannot exceed original price.', 400, 'INVALID_PRICE');
+  }
+
+  const { data, error } = await supabase
+    .from('products')
+    .update(updates)
+    .eq('id', id)
+    .select('*, product_images(*)')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'PRODUCT_UPDATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'UPDATE_PRODUCT',
+    entityType: 'product',
+    entityId: id,
+    details: updates,
+  });
+
+  res.json({ success: true, data });
+});
+
+export const adminDeleteProduct = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+
+  const { data: imgs } = await supabase
+    .from('product_images')
+    .select('storage_path')
+    .eq('product_id', id);
+
+  const paths = (imgs || []).map((i) => i.storage_path).filter(Boolean);
+  if (paths.length > 0) {
+    await supabase.storage.from('product-images').remove(paths);
+  }
+
+  const { error } = await supabase.from('products').delete().eq('id', id);
+  if (error) throw new AppError(error.message, 400, 'PRODUCT_DELETE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_PRODUCT',
+    entityType: 'product',
+    entityId: id,
+  });
+
+  res.json({ success: true, message: 'Product deleted' });
+});
+
+export const adminUploadProductImages = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { productId } = req.body;
+  if (!productId) throw new AppError('productId is required', 400, 'VALIDATION_ERROR');
+  if (!req.files || req.files.length === 0) {
+    throw new AppError('At least one image is required', 400, 'FILE_REQUIRED');
+  }
+
+  const { count } = await supabase
+    .from('product_images')
+    .select('id', { count: 'exact', head: true })
+    .eq('product_id', productId);
+
+  const existingCount = count || 0;
+  const inserted = [];
+
+  for (let idx = 0; idx < req.files.length; idx += 1) {
+    const file = req.files[idx];
+    const { storagePath, publicUrl } = await uploadPublicBucketImage(
+      supabase,
+      'product-images',
+      `products/${productId}`,
+      file
+    );
+
+    const { data: row, error } = await supabase
+      .from('product_images')
+      .insert({
+        product_id: productId,
+        image_url: publicUrl,
+        storage_path: storagePath,
+        alt_text: req.body.altText || file.originalname,
+        sort_order: existingCount + idx,
+        is_primary: existingCount === 0 && idx === 0,
+      })
+      .select('*')
+      .single();
+
+    if (error) throw new AppError(error.message, 400, 'IMAGE_SAVE_FAILED');
+    inserted.push(row);
+  }
+
+  res.status(201).json({ success: true, data: inserted });
+});
+
+export const adminDeleteProductImage = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data: img } = await supabase
+    .from('product_images')
+    .select('*')
+    .eq('id', req.params.id)
+    .maybeSingle();
+
+  if (!img) throw new AppError('Image not found', 404, 'NOT_FOUND');
+
+  if (img.storage_path) {
+    await supabase.storage.from('product-images').remove([img.storage_path]);
+  }
+  await supabase.from('product_images').delete().eq('id', img.id);
+
+  res.json({ success: true, message: 'Image removed' });
+});
+
+export const adminSetPrimaryImage = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data: img } = await supabase
+    .from('product_images')
+    .select('id, product_id')
+    .eq('id', req.params.id)
+    .maybeSingle();
+
+  if (!img) throw new AppError('Image not found', 404, 'NOT_FOUND');
+
+  await supabase.from('product_images').update({ is_primary: false }).eq('product_id', img.product_id);
+  const { data, error } = await supabase
+    .from('product_images')
+    .update({ is_primary: true })
+    .eq('id', img.id)
+    .select('*')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'IMAGE_UPDATE_FAILED');
+  res.json({ success: true, data });
+});
+
+// Categories & Brands
+export const adminListCategories = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase.from('categories').select('*').order('sort_order', { ascending: true });
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminCreateCategory = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { name, nameTe = '', description = '', descriptionTe = '', imageUrl = '', sortOrder = 0, isActive = true } = req.body;
+  if (!name) throw new AppError('Category name is required', 400, 'VALIDATION_ERROR');
+  const { data, error } = await supabase
+    .from('categories')
+    .insert({
+      name,
+      name_te: nameTe,
+      slug: slugify(name),
+      description,
+      description_te: descriptionTe,
+      image_url: imageUrl,
+      sort_order: sortOrder,
+      is_active: isActive,
+    })
+    .select('*')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'CATEGORY_CREATE_FAILED');
+  res.status(201).json({ success: true, data });
+});
+
+export const adminUpdateCategory = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { name, nameTe, description, descriptionTe, imageUrl, sortOrder, isActive } = req.body;
+  const updates = {};
+  if (name !== undefined) updates.name = name;
+  if (nameTe !== undefined) updates.name_te = nameTe;
+  if (description !== undefined) updates.description = description;
+  if (descriptionTe !== undefined) updates.description_te = descriptionTe;
+  if (imageUrl !== undefined) updates.image_url = imageUrl;
+  if (sortOrder !== undefined) updates.sort_order = sortOrder;
+  if (isActive !== undefined) updates.is_active = isActive;
+
+  const { data, error } = await supabase
+    .from('categories')
+    .update(updates)
+    .eq('id', req.params.id)
+    .select('*')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'CATEGORY_UPDATE_FAILED');
+  res.json({ success: true, data });
+});
+
+export const adminDeleteCategory = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('categories').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'CATEGORY_DELETE_FAILED');
+  res.json({ success: true, message: 'Category deleted' });
+});
+
+// Lens Options & Coatings
+export const adminListLensConfig = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const [{ data: lensOptions }, { data: coatings }] = await Promise.all([
+    supabase.from('lens_options').select('*').order('sort_order', { ascending: true }),
+    supabase.from('lens_coatings').select('*').order('sort_order', { ascending: true }),
+  ]);
+  res.json({ success: true, data: { lensOptions: lensOptions || [], coatings: coatings || [] } });
+});
+
+export const adminUpsertLensOption = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const { name, nameTe = '', description = '', descriptionTe = '', features = [], compatibleUsages = [], additionalPrice = 0, isActive = true, sortOrder = 0 } = req.body;
+  const payload = {
+    name,
+    name_te: nameTe,
+    slug: slugify(name),
+    description,
+    description_te: descriptionTe,
+    features,
+    compatible_usages: compatibleUsages,
+    additional_price: Number(additionalPrice || 0),
+    is_active: Boolean(isActive),
+    sort_order: Number(sortOrder || 0),
+  };
+
+  const query = id
+    ? supabase.from('lens_options').update(payload).eq('id', id).select('*').single()
+    : supabase.from('lens_options').insert(payload).select('*').single();
+
+  const { data, error } = await query;
+  if (error) throw new AppError(error.message, 400, 'LENS_SAVE_FAILED');
+  res.json({ success: true, data });
+});
+
+export const adminUpsertLensCoating = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const { name, nameTe = '', description = '', descriptionTe = '', additionalPrice = 0, isActive = true, sortOrder = 0 } = req.body;
+  const payload = {
+    name,
+    name_te: nameTe,
+    slug: slugify(name),
+    description,
+    description_te: descriptionTe,
+    additional_price: Number(additionalPrice || 0),
+    is_active: Boolean(isActive),
+    sort_order: Number(sortOrder || 0),
+  };
+
+  const query = id
+    ? supabase.from('lens_coatings').update(payload).eq('id', id).select('*').single()
+    : supabase.from('lens_coatings').insert(payload).select('*').single();
+
+  const { data, error } = await query;
+  if (error) throw new AppError(error.message, 400, 'COATING_SAVE_FAILED');
+  res.json({ success: true, data });
+});
+
+// Order Enquiries
+export const adminListOrderEnquiries = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { status } = req.query;
+  let query = supabase
+    .from('order_enquiries')
+    .select('*, order_enquiry_items(*)')
+    .order('created_at', { ascending: false });
+
+  if (status && status !== 'all') {
+    query = query.eq('status', status);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminUpdateOrderEnquiry = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { status, adminNotes } = req.body;
+  const updates = {};
+  if (status) updates.status = status;
+  if (adminNotes !== undefined) updates.admin_notes = adminNotes;
+
+  const { data, error } = await supabase
+    .from('order_enquiries')
+    .update(updates)
+    .eq('id', req.params.id)
+    .select('*')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'ORDER_UPDATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'UPDATE_ORDER_ENQUIRY',
+    entityType: 'order_enquiry',
+    entityId: req.params.id,
+    details: updates,
+  });
+
+  res.json({ success: true, data });
+});
+
+// Prescriptions
+export const adminListPrescriptions = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('prescriptions')
+    .select('*, profiles(id, full_name, email, mobile_number)')
+    .order('created_at', { ascending: false });
+
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminGetPrescriptionSignedUrl = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data: prescription, error } = await supabase
+    .from('prescriptions')
+    .select('id, file_path')
+    .eq('id', req.params.id)
+    .maybeSingle();
+
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  if (!prescription || !prescription.file_path) {
+    throw new AppError('Prescription file not found', 404, 'NOT_FOUND');
+  }
+
+  const signedUrl = await createShortLivedPrescriptionUrl(supabase, prescription.file_path, 120);
+  res.json({ success: true, data: { signedUrl, expiresInSeconds: 120 } });
+});
+
+// Reviews
+export const adminListReviews = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('*, profiles(id, full_name, email, mobile_number, is_review_eligible)')
+    .order('created_at', { ascending: false });
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminModerateReview = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { status, isFeatured, isVerifiedPurchase, adminNote } = req.body;
+  const updates = {};
+  if (status) updates.status = status;
+  if (isFeatured !== undefined) updates.is_featured = Boolean(isFeatured);
+  if (isVerifiedPurchase !== undefined) updates.is_verified_purchase = Boolean(isVerifiedPurchase);
+  if (adminNote !== undefined) updates.admin_note = adminNote;
+
+  const { data, error } = await supabase
+    .from('reviews')
+    .update(updates)
+    .eq('id', req.params.id)
+    .select('*')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'REVIEW_UPDATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'MODERATE_REVIEW',
+    entityType: 'review',
+    entityId: req.params.id,
+    details: updates,
+  });
+
+  res.json({ success: true, data });
+});
+
+// Appointments & Slots & Holidays
+export const adminListAppointments = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const [{ data: appointments }, { data: slots }, { data: holidays }] = await Promise.all([
+    supabase.from('appointments').select('*, appointment_slots(slot_label)').order('appointment_date', { ascending: true }),
+    supabase.from('appointment_slots').select('*').order('sort_order', { ascending: true }),
+    supabase.from('appointment_holidays').select('*').order('holiday_date', { ascending: true }),
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      appointments: appointments || [],
+      slots: slots || [],
+      holidays: holidays || [],
+    },
+  });
+});
+
+export const adminUpdateAppointment = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { status, adminNotes } = req.body;
+  const updates = {};
+  if (status) updates.status = status;
+  if (adminNotes !== undefined) updates.admin_notes = adminNotes;
+
+  const { data, error } = await supabase
+    .from('appointments')
+    .update(updates)
+    .eq('id', req.params.id)
+    .select('*')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'APPOINTMENT_UPDATE_FAILED');
+  res.json({ success: true, data });
+});
+
+export const adminUpsertAppointmentSlot = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const { slotLabel, startTime, endTime, maxBookings = 2, isActive = true, sortOrder = 0 } = req.body;
+  const payload = {
+    slot_label: slotLabel,
+    start_time: startTime,
+    end_time: endTime,
+    max_bookings: Number(maxBookings),
+    is_active: Boolean(isActive),
+    sort_order: Number(sortOrder),
+  };
+
+  const query = id
+    ? supabase.from('appointment_slots').update(payload).eq('id', id).select('*').single()
+    : supabase.from('appointment_slots').insert(payload).select('*').single();
+
+  const { data, error } = await query;
+  if (error) throw new AppError(error.message, 400, 'SLOT_SAVE_FAILED');
+  res.json({ success: true, data });
+});
+
+export const adminAddHoliday = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { holidayDate, reason = 'Store Holiday' } = req.body;
+  const { data, error } = await supabase
+    .from('appointment_holidays')
+    .insert({ holiday_date: holidayDate, reason })
+    .select('*')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'HOLIDAY_CREATE_FAILED');
+  res.status(201).json({ success: true, data });
+});
+
+export const adminDeleteHoliday = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('appointment_holidays').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'HOLIDAY_DELETE_FAILED');
+  res.json({ success: true, message: 'Holiday removed' });
+});
+
+// Customers & Eligibility
+export const adminListCustomers = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, full_name, email, mobile_number, role, is_review_eligible, preferred_language, created_at')
+    .order('created_at', { ascending: false });
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminToggleReviewEligibility = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { isReviewEligible } = req.body;
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ is_review_eligible: Boolean(isReviewEligible) })
+    .eq('id', req.params.id)
+    .select('id, full_name, email, is_review_eligible')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'CUSTOMER_UPDATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'SET_REVIEW_ELIGIBILITY',
+    entityType: 'profile',
+    entityId: req.params.id,
+    details: { is_review_eligible: Boolean(isReviewEligible) },
+  });
+
+  res.json({ success: true, data });
+});
+
+// Contact Enquiries
+export const adminListContactEnquiries = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('contact_enquiries')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
+
+export const adminUpdateContactEnquiry = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { status, adminNotes } = req.body;
+  const updates = {};
+  if (status) updates.status = status;
+  if (adminNotes !== undefined) updates.admin_notes = adminNotes;
+
+  const { data, error } = await supabase
+    .from('contact_enquiries')
+    .update(updates)
+    .eq('id', req.params.id)
+    .select('*')
+    .single();
+  if (error) throw new AppError(error.message, 400, 'CONTACT_UPDATE_FAILED');
+  res.json({ success: true, data });
+});
+
+// Site Settings, Homepage Sections, Media Upload
+export const adminUpdateSiteSettings = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { key, value } = req.body;
+  if (!key || typeof value !== 'object') {
+    throw new AppError('key and value object are required', 400, 'VALIDATION_ERROR');
+  }
+
+  const { data, error } = await supabase
+    .from('site_settings')
+    .upsert({ key, value, updated_by: req.user.id }, { onConflict: 'key' })
+    .select('*')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'SETTINGS_UPDATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'UPDATE_SITE_SETTINGS',
+    entityType: 'site_settings',
+    entityId: key,
+  });
+
+  res.json({ success: true, data });
+});
+
+export const adminUpdateHomepageSection = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { sectionKey } = req.params;
+  const { title, titleTe, subtitle, subtitleTe, content, isEnabled } = req.body;
+
+  const updates = {};
+  if (title !== undefined) updates.title = title;
+  if (titleTe !== undefined) updates.title_te = titleTe;
+  if (subtitle !== undefined) updates.subtitle = subtitle;
+  if (subtitleTe !== undefined) updates.subtitle_te = subtitleTe;
+  if (content !== undefined) updates.content = content;
+  if (isEnabled !== undefined) updates.is_enabled = Boolean(isEnabled);
+
+  const { data, error } = await supabase
+    .from('homepage_sections')
+    .update(updates)
+    .eq('section_key', sectionKey)
+    .select('*')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'SECTION_UPDATE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'UPDATE_HOMEPAGE_SECTION',
+    entityType: 'homepage_sections',
+    entityId: sectionKey,
+  });
+
+  res.json({ success: true, data });
+});
+
+export const adminUploadSiteMedia = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  if (!req.file) throw new AppError('Image file is required', 400, 'FILE_REQUIRED');
+  const folder = req.body.folder || 'general';
+  const result = await uploadPublicBucketImage(supabase, 'site-media', folder, req.file);
+  res.status(201).json({ success: true, data: result });
+});
+
+export const adminListAuditLogs = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('admin_audit_logs')
+    .select('*, profiles(full_name, email)')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
+});
