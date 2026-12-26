@@ -1,0 +1,4 @@
+-- Storage bucket definitions for Nandini Opticals
+-- product-images: public = true, max 5MB, jpeg/png/webp
+-- site-media: public = true, max 5MB, jpeg/png/webp (hero banner, store photos, team photos)
+-- prescriptions: public = false, max 5MB, jpeg/jpg/png/pdf (short-lived signed URLs only)

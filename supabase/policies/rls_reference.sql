@@ -1,0 +1,4 @@
+-- Reference copy of RLS policies (applied via migrations/002_rls_and_storage.sql)
+-- Prescriptions bucket is private (public = FALSE).
+-- Public users can only read published products and approved reviews.
+-- Customers cannot escalate role or review eligibility in profiles.

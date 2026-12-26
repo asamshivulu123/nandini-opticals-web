@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-family: "Inter", "Noto Sans Telugu", system-ui, sans-serif;
+    color: #4B5563;
+    background-color: #F7F8FA;
+  }
+  h1, h2, h3, h4 {
+    color: #14213D;
+  }
+}

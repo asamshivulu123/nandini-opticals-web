@@ -1,0 +1,27 @@
+{
+  "name": "nandini-opticals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nandini Opticals - Premium Optical E-Commerce Platform (Sircilla, Telangana, Since 2000)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n \"BACKEND,FRONTEND,ADMIN\" -c \"blue,green,yellow\" \"npm run dev:backend\" \"npm run dev:frontend\" \"npm run dev:admin\"",
+    "dev:frontend": "npm --workspace=@nandini/frontend run dev",
+    "dev:backend": "npm --workspace=@nandini/backend run dev",
+    "dev:admin": "npm --workspace=@nandini/admin run dev",
+    "build": "npm run build:frontend && npm run build:admin",
+    "build:frontend": "npm --workspace=@nandini/frontend run build",
+    "build:admin": "npm --workspace=@nandini/admin run build",
+    "lint": "npm --workspaces --if-present run lint",
+    "test": "npm --workspace=@nandini/backend run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

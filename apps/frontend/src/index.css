@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #14213D;
+  --color-gold: #C9A227;
+  --color-surface: #FFFFFF;
+  --color-surface-soft: #F7F8FA;
+  --color-slate: #4B5563;
+  --color-border: #E5E7EB;
+  --font-sans: "Inter", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: "Inter", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    color: #4B5563;
+    background-color: #FFFFFF;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    color: #14213D;
+  }
+}
+
+.telugu-font {
+  font-family: "Noto Sans Telugu", "Inter", sans-serif;
+}
+
+/* Custom Swiper pagination polish */
+.swiper-pagination-bullet {
+  background: #E5E7EB !important;
+  opacity: 1 !important;
+}
+.swiper-pagination-bullet-active {
+  background: #14213D !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

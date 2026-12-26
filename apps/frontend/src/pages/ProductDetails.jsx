@@ -1,0 +1,443 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  Heart,
+  Ruler,
+  Share2,
+  ShieldCheck,
+  Store,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Pagination } from 'swiper/modules';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import 'swiper/css';
+import 'swiper/css/pagination';
+import {
+  buildProductShareWhatsAppMessage,
+  buildWhatsAppLink,
+  calculateDiscountPercent,
+  formatINR,
+} from '@nandini/shared';
+import { Badge, Button, Skeleton } from '@nandini/ui';
+import { PageTransition } from '../components/common/MotionPrimitives.jsx';
+import { ProductCard } from '../components/products/ProductCard.jsx';
+import { SizeAndFaceGuideModal } from '../components/products/SizeAndFaceGuideModal.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
+import { api } from '../services/api.js';
+
+export default function ProductDetails() {
+  const { slug } = useParams();
+  const navigate = useNavigate();
+  const { t, i18n } = useTranslation();
+  const { isAuthenticated } = useAuth();
+
+  const [product, setProduct] = useState(null);
+  const [related, setRelated] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
+  const [openAccordion, setOpenAccordion] = useState('description');
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [wishlisted, setWishlisted] = useState(false);
+
+  useDocumentTitle(
+    product?.name || 'Frame Details',
+    product?.short_description || 'View optical frame specifications and select custom lenses.'
+  );
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    setActiveIdx(0);
+
+    api
+      .get(`/products/${slug}`)
+      .then((res) => {
+        if (!active) return;
+        const p = res.data?.data?.product;
+        setProduct(p);
+        setRelated(res.data?.data?.relatedProducts || []);
+
+        if (p) {
+          try {
+            const existing = JSON.parse(localStorage.getItem('nandini_recently_viewed') || '[]');
+            const updated = [
+              {
+                id: p.id,
+                slug: p.slug,
+                name: p.name,
+                image: p.product_images?.[0]?.image_url || '',
+              },
+              ...existing.filter((item) => item.id !== p.id),
+            ].slice(0, 6);
+            localStorage.setItem('nandini_recently_viewed', JSON.stringify(updated));
+          } catch {
+            // ignore storage errors
+          }
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  const handleSelectLenses = () => {
+    const target = `/lens-selection/${product.slug}`;
+    if (!isAuthenticated) {
+      navigate('/sign-in', { state: { from: target } });
+      return;
+    }
+    navigate(target);
+  };
+
+  const handleWishlist = async () => {
+    if (!isAuthenticated) {
+      navigate('/sign-in', { state: { from: `/products/${slug}` } });
+      return;
+    }
+    try {
+      const res = await api.post('/wishlist/toggle', { productId: product.id });
+      setWishlisted(Boolean(res.data?.data?.saved));
+    } catch {
+      // ignore
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <Skeleton className="aspect-[4/3] lg:col-span-7" />
+          <div className="space-y-4 lg:col-span-5">
+            <Skeleton className="h-8 w-3/4" />
+            <Skeleton className="h-6 w-1/3" />
+            <Skeleton className="h-32 w-full" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !product) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center space-y-4">
+        <h1 className="text-2xl font-bold text-[#14213D]">Frame Not Found</h1>
+        <p className="text-sm text-[#4B5563]">{error || 'This frame is unavailable.'}</p>
+        <Link to="/products">
+          <Button>Back to Frames</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const images = product.product_images || [];
+  const activeImage = images[activeIdx]?.image_url || '';
+  const discount = calculateDiscountPercent(product.original_price, product.discounted_price);
+  const inStock = (product.stock_quantity || 0) > 0;
+  const isTe = i18n.language === 'te';
+  const title = isTe && product.name_te ? product.name_te : product.name;
+  const description =
+    (isTe && product.description_te ? product.description_te : product.description) ||
+    product.short_description;
+
+  const shareUrl = buildWhatsAppLink(
+    buildProductShareWhatsAppMessage(product, window.location.href)
+  );
+
+  const dims = product.dimensions || {};
+  const accordions = [
+    {
+      id: 'description',
+      title: 'Product Description',
+      body: description || 'Handpicked optical frame from Nandini Opticals, Sircilla.',
+    },
+    {
+      id: 'specs',
+      title: 'Frame Specifications',
+      body: `Brand: ${product.brand_name || 'Nandini Opticals'} · Shape: ${product.frame_shape} · Colour: ${product.frame_color} · Material: ${product.frame_material}`,
+    },
+    {
+      id: 'measurements',
+      title: 'Frame Measurements',
+      body: `Lens Width: ${dims.lensWidth || '-'} mm · Bridge Width: ${dims.bridgeWidth || '-'} mm · Temple Length: ${dims.templeLength || '-'} mm`,
+    },
+    {
+      id: 'care',
+      title: 'Care Instructions',
+      body:
+        product.care_instructions ||
+        'Clean lenses with a microfiber cloth and optical spray. Store inside the protective hard case when not in use.',
+    },
+    {
+      id: 'warranty',
+      title: 'Warranty Information',
+      body:
+        product.warranty_info ||
+        'Contact Nandini Opticals, Sircilla on WhatsApp (+91 8179103796) for frame adjustment and service support.',
+    },
+    {
+      id: 'assistance',
+      title: 'Store Assistance',
+      body: 'Need help choosing the right frame size or lens index? Visit our Sircilla store or chat with us directly on WhatsApp (+91 8179103796).',
+    },
+  ];
+
+  return (
+    <PageTransition className="pb-24 lg:pb-14">
+      <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
+        {/* Breadcrumb */}
+        <nav className="flex flex-wrap items-center gap-1.5 text-xs text-[#4B5563]">
+          <Link to="/" className="hover:text-[#14213D]">
+            Home
+          </Link>
+          <ChevronRight size={14} />
+          <Link to="/products" className="hover:text-[#14213D]">
+            Products
+          </Link>
+          <ChevronRight size={14} />
+          <span className="font-medium text-[#14213D]">{title}</span>
+        </nav>
+
+        <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-12">
+          {/* Left: Gallery */}
+          <div className="lg:col-span-7">
+            {/* Mobile Swipeable Gallery */}
+            <div className="lg:hidden">
+              {images.length > 0 ? (
+                <Swiper modules={[Pagination]} pagination={{ clickable: true }} className="rounded-[12px] border border-[#E5E7EB]">
+                  {images.map((img) => (
+                    <SwiperSlide key={img.id}>
+                      <img
+                        src={img.image_url}
+                        alt={img.alt_text || title}
+                        className="aspect-[4/3] w-full object-cover"
+                      />
+                    </SwiperSlide>
+                  ))}
+                </Swiper>
+              ) : (
+                <div className="flex aspect-[4/3] items-center justify-center rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA]">
+                  <Eye size={40} className="text-[#C9A227]" />
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Vertical Thumbnails + Zoomable Main View */}
+            <div className="hidden lg:grid lg:grid-cols-12 lg:gap-4">
+              {images.length > 1 && (
+                <div className="col-span-2 flex flex-col gap-3">
+                  {images.map((img, idx) => (
+                    <button
+                      key={img.id}
+                      type="button"
+                      onClick={() => setActiveIdx(idx)}
+                      className={`overflow-hidden rounded-[10px] border-2 transition-all cursor-pointer ${
+                        idx === activeIdx ? 'border-[#14213D]' : 'border-[#E5E7EB] opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={img.image_url}
+                        alt={img.alt_text || `${title} angle ${idx + 1}`}
+                        className="aspect-square w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div
+                onClick={() => setZoomed((z) => !z)}
+                className={`${
+                  images.length > 1 ? 'col-span-10' : 'col-span-12'
+                } relative overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] cursor-zoom-in`}
+              >
+                {activeImage ? (
+                  <img
+                    src={activeImage}
+                    alt={title}
+                    className={`aspect-[4/3] w-full object-cover transition-transform duration-300 ${
+                      zoomed ? 'scale-125 cursor-zoom-out' : 'hover:scale-105'
+                    }`}
+                  />
+                ) : (
+                  <div className="flex aspect-[4/3] items-center justify-center">
+                    <Eye size={48} className="text-[#C9A227]" />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Info & CTA */}
+          <div className="lg:col-span-5 space-y-6">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#C9A227]">
+                  {product.brand_name || 'Nandini Opticals'}
+                </span>
+                <span className="text-xs text-[#4B5563]">SKU: {product.sku}</span>
+              </div>
+              <h1 className="mt-2 text-2xl font-bold text-[#14213D] sm:text-3xl">{title}</h1>
+
+              <div className="mt-4 flex flex-wrap items-baseline gap-3">
+                <span className="text-3xl font-bold text-[#14213D]">
+                  {formatINR(product.discounted_price)}
+                </span>
+                {discount > 0 && (
+                  <>
+                    <span className="text-base text-[#4B5563] line-through">
+                      {formatINR(product.original_price)}
+                    </span>
+                    <Badge tone="gold">{discount}% OFF</Badge>
+                  </>
+                )}
+              </div>
+
+              <div className="mt-3 flex items-center gap-2">
+                <Badge tone={inStock ? 'success' : 'danger'}>
+                  {inStock
+                    ? `${t('products.inStock')} (${product.stock_quantity} available)`
+                    : t('products.outOfStock')}
+                </Badge>
+              </div>
+            </div>
+
+            {/* Key Specs Grid */}
+            <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 text-sm">
+              <div>
+                <p className="text-xs text-[#4B5563]">Frame Shape</p>
+                <p className="font-semibold text-[#14213D]">{product.frame_shape}</p>
+              </div>
+              <div>
+                <p className="text-xs text-[#4B5563]">Colour</p>
+                <p className="font-semibold text-[#14213D]">{product.frame_color}</p>
+              </div>
+              <div>
+                <p className="text-xs text-[#4B5563]">Material</p>
+                <p className="font-semibold text-[#14213D]">{product.frame_material}</p>
+              </div>
+              <div>
+                <p className="text-xs text-[#4B5563]">Dimensions</p>
+                <p className="font-semibold text-[#14213D]">
+                  {dims.lensWidth ? `${dims.lensWidth}-${dims.bridgeWidth || '-'}-${dims.templeLength || '-'}` : 'Standard Fit'}
+                </p>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="space-y-3">
+              <Button
+                size="lg"
+                disabled={!inStock}
+                onClick={handleSelectLenses}
+                className="w-full"
+              >
+                {inStock ? t('products.selectLenses') : t('products.outOfStock')}
+              </Button>
+
+              <div className="grid grid-cols-3 gap-2">
+                <Button variant="outline" size="sm" onClick={handleWishlist}>
+                  <Heart size={15} className={wishlisted ? 'fill-[#C9A227] text-[#C9A227]' : ''} />
+                  Save
+                </Button>
+                <a
+                  href={shareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] border border-[#E5E7EB] bg-white px-3 text-xs font-medium text-[#14213D] hover:bg-[#F7F8FA]"
+                >
+                  <Share2 size={15} />
+                  Share
+                </a>
+                <Button variant="outline" size="sm" onClick={() => setGuideOpen(true)}>
+                  <Ruler size={15} />
+                  Size Guide
+                </Button>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-[12px] bg-[#F7F8FA] px-4 py-3 text-xs text-[#4B5563]">
+                <ShieldCheck size={16} className="shrink-0 text-[#C9A227]" />
+                <span>
+                  Orders are finalized via WhatsApp (+91 8179103796) and manually verified by Nandini Opticals.
+                </span>
+              </div>
+            </div>
+
+            {/* Accordions */}
+            <div className="divide-y divide-[#E5E7EB] border-y border-[#E5E7EB]">
+              {accordions.map((acc) => {
+                const isOpen = openAccordion === acc.id;
+                return (
+                  <div key={acc.id}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenAccordion(isOpen ? '' : acc.id)}
+                      className="flex w-full min-h-[48px] items-center justify-between py-3 text-left text-sm font-semibold text-[#14213D] cursor-pointer"
+                    >
+                      <span>{acc.title}</span>
+                      <ChevronDown
+                        size={17}
+                        className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <p className="pb-4 text-sm leading-relaxed text-[#4B5563]">{acc.body}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Related Products */}
+        {related.length > 0 && (
+          <section className="mt-16 border-t border-[#E5E7EB] pt-12">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold text-[#14213D]">Similar Frames</h2>
+              <Link to="/products" className="text-sm font-semibold text-[#14213D] hover:text-[#C9A227]">
+                View All →
+              </Link>
+            </div>
+            <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {related.slice(0, 4).map((item) => (
+                <ProductCard key={item.id} product={item} />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Mobile Sticky Bottom CTA */}
+      <div className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-between gap-4 border-t border-[#E5E7EB] bg-white px-4 py-3 shadow-[0_-4px_16px_rgba(20,33,61,0.08)] lg:hidden">
+        <div>
+          <p className="text-xs text-[#4B5563]">Frame Price</p>
+          <p className="text-lg font-bold text-[#14213D]">{formatINR(product.discounted_price)}</p>
+        </div>
+        <Button
+          disabled={!inStock}
+          onClick={handleSelectLenses}
+          className="flex-1 max-w-[220px]"
+        >
+          <Store size={16} />
+          {inStock ? t('products.selectLenses') : t('products.outOfStock')}
+        </Button>
+      </div>
+
+      <SizeAndFaceGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+    </PageTransition>
+  );
+}
