@@ -31,11 +31,12 @@ const DEFAULT_SETTINGS = {
     textTe: '2000 నుండి | సిరిసిల్లలో 25+ సంవత్సరాల నమ్మకమైన కంటి సంరక్షణ',
   },
   festival_banner: { enabled: false },
+  explore_reels: { items: [] },
   policies: {
     privacyPolicy:
       'Nandini Opticals respects your privacy. Customer details and prescriptions are stored securely and used solely to prepare and verify your optical order.',
     termsConditions:
-      'All orders placed on this site are enquiries confirmed manually by Nandini Opticals via WhatsApp (+91 8179103796).',
+      'All orders placed on this site are enquiries confirmed manually by Nandini Opticals via WhatsApp (+91 8142772048).',
   },
 };
 
@@ -63,6 +64,10 @@ export function SiteProvider({ children }) {
         festival_banner: {
           ...DEFAULT_SETTINGS.festival_banner,
           ...(fetchedSettings.festival_banner || {}),
+        },
+        explore_reels: {
+          ...DEFAULT_SETTINGS.explore_reels,
+          ...(fetchedSettings.explore_reels || {}),
         },
         policies: { ...DEFAULT_SETTINGS.policies, ...(fetchedSettings.policies || {}) },
       });
@@ -109,6 +114,11 @@ export function SiteProvider({ children }) {
     };
   }, [loadSiteData]);
 
+  const exploreReels = (settings.explore_reels?.items || [])
+    .filter((item) => item && item.isActive !== false && (item.embedUrl || item.url))
+    .slice()
+    .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+
   return (
     <SiteContext.Provider
       value={{
@@ -117,6 +127,7 @@ export function SiteProvider({ children }) {
         categories,
         lensOptions,
         coatings,
+        exploreReels,
         realtimeTick,
         loading,
         reloadSiteData: loadSiteData,

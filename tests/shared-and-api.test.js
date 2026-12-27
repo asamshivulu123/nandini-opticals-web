@@ -7,6 +7,7 @@ import {
   calculateDiscountPercent,
   customerDetailsSchema,
   manualPrescriptionSchema,
+  parseInstagramReelUrl,
 } from '../shared/index.js';
 import app from '../server/app.js';
 import { requireAdmin } from '../server/middleware/auth.js';
@@ -102,7 +103,38 @@ test('buildWhatsAppOrderMessage formats order enquiry safely without leaking pre
   assert.doesNotMatch(msg, /SPH: -2/);
 
   const link = buildWhatsAppLink(msg);
-  assert.ok(link.startsWith('https://wa.me/918179103796?text='));
+  assert.ok(link.startsWith('https://wa.me/918142772048?text='));
+});
+
+test('parseInstagramReelUrl validates and normalizes Instagram Reel, Share, Embed, and Post URLs', () => {
+  const reel = parseInstagramReelUrl('https://www.instagram.com/reel/CxYz123AbC/?igsh=foo');
+  assert.equal(reel.isValid, true);
+  assert.equal(reel.isShareLink, false);
+  assert.equal(reel.shortcode, 'CxYz123AbC');
+  assert.equal(reel.cleanUrl, 'https://www.instagram.com/reel/CxYz123AbC/');
+  assert.equal(reel.embedUrl, 'https://www.instagram.com/reel/CxYz123AbC/embed/');
+
+  const reelsPlural = parseInstagramReelUrl('instagram.com/reels/D99_AbCd/');
+  assert.equal(reelsPlural.isValid, true);
+  assert.equal(reelsPlural.cleanUrl, 'https://www.instagram.com/reel/D99_AbCd/');
+
+  const shareUrl = parseInstagramReelUrl('https://www.instagram.com/share/reel/BA99xYz/');
+  assert.equal(shareUrl.isValid, true);
+  assert.equal(shareUrl.isShareLink, true);
+  assert.equal(shareUrl.needsResolve, true);
+
+  const shareShort = parseInstagramReelUrl('https://www.instagram.com/share/BA99xYz/');
+  assert.equal(shareShort.isValid, true);
+  assert.equal(shareShort.isShareLink, true);
+
+  const embedSnippet = parseInstagramReelUrl(
+    '<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/TestPost12/"></blockquote>'
+  );
+  assert.equal(embedSnippet.isValid, true);
+  assert.equal(embedSnippet.cleanUrl, 'https://www.instagram.com/p/TestPost12/');
+
+  const invalid = parseInstagramReelUrl('https://youtube.com/watch?v=123');
+  assert.equal(invalid.isValid, false);
 });
 
 test('Express health and auth guard endpoints respond properly', async () => {

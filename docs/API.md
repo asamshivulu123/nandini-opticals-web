@@ -25,7 +25,7 @@ Base URL: `http://localhost:5000/api/v1`
 - `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:id`, `DELETE /cart/items/:id`
 - `POST /prescriptions` — Manual prescription (JSON) or multipart file upload (`JPG`, `JPEG`, `PNG`, `PDF`, max 5MB) to private `prescriptions` bucket
 - `GET /prescriptions/:id/signed-url` — Returns 120-second short-lived signed URL for owner or admin
-- `POST /order-enquiries` — Server-side price & stock verification, idempotency protection, saves enquiry & generates prefilled WhatsApp URL (`+91 8179103796`)
+- `POST /order-enquiries` — Server-side price & stock verification, idempotency protection, saves enquiry & generates prefilled WhatsApp URL (`+91 8142772048`)
 - `POST /reviews` — Submits review with `status = 'pending'`
 - `POST /appointments` — Books slot after checking past date, holiday, and slot capacity
 - `POST /contact` — Submits customer contact enquiry

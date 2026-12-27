@@ -493,7 +493,7 @@ export const createOrderEnquiry = asyncHandler(async (req, res) => {
       whatsappUrl,
       totals,
       notice:
-        'Your order enquiry has been recorded. Please send the prefilled WhatsApp message to +91 8179103796 so Nandini Opticals can manually verify and confirm your order.',
+        'Your order enquiry has been recorded. Please send the prefilled WhatsApp message to +91 8142772048 so Nandini Opticals can manually verify and confirm your order.',
     },
   });
 });

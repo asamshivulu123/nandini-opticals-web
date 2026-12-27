@@ -186,12 +186,12 @@ export default function ProductDetails() {
       title: 'Warranty Information',
       body:
         product.warranty_info ||
-        'Contact Nandini Opticals, Sircilla on WhatsApp (+91 8179103796) for frame adjustment and service support.',
+        'Contact Nandini Opticals, Sircilla on WhatsApp (+91 8142772048) for frame adjustment and service support.',
     },
     {
       id: 'assistance',
       title: 'Store Assistance',
-      body: 'Need help choosing the right frame size or lens index? Visit our Sircilla store or chat with us directly on WhatsApp (+91 8179103796).',
+      body: 'Need help choosing the right frame size or lens index? Visit our Sircilla store or chat with us directly on WhatsApp (+91 8142772048).',
     },
   ];
 
@@ -217,14 +217,16 @@ export default function ProductDetails() {
             {/* Mobile Swipeable Gallery */}
             <div className="lg:hidden">
               {images.length > 0 ? (
-                <Swiper modules={[Pagination]} pagination={{ clickable: true }} className="rounded-[12px] border border-[#E5E7EB]">
+                <Swiper modules={[Pagination]} pagination={{ clickable: true }} className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA]">
                   {images.map((img) => (
                     <SwiperSlide key={img.id}>
-                      <img
-                        src={img.image_url}
-                        alt={img.alt_text || title}
-                        className="aspect-[4/3] w-full object-cover"
-                      />
+                      <div className="aspect-[4/3] w-full overflow-hidden">
+                        <img
+                          src={img.image_url}
+                          alt={img.alt_text || title}
+                          className="h-full w-full object-cover object-center"
+                        />
+                      </div>
                     </SwiperSlide>
                   ))}
                 </Swiper>
@@ -244,14 +246,14 @@ export default function ProductDetails() {
                       key={img.id}
                       type="button"
                       onClick={() => setActiveIdx(idx)}
-                      className={`overflow-hidden rounded-[10px] border-2 transition-all cursor-pointer ${
+                      className={`overflow-hidden rounded-[10px] border-2 bg-[#F7F8FA] transition-all cursor-pointer ${
                         idx === activeIdx ? 'border-[#14213D]' : 'border-[#E5E7EB] opacity-75 hover:opacity-100'
                       }`}
                     >
                       <img
                         src={img.image_url}
                         alt={img.alt_text || `${title} angle ${idx + 1}`}
-                        className="aspect-square w-full object-cover"
+                        className="aspect-square w-full object-cover object-center"
                       />
                     </button>
                   ))}
@@ -265,13 +267,15 @@ export default function ProductDetails() {
                 } relative overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] cursor-zoom-in`}
               >
                 {activeImage ? (
-                  <img
-                    src={activeImage}
-                    alt={title}
-                    className={`aspect-[4/3] w-full object-cover transition-transform duration-300 ${
-                      zoomed ? 'scale-125 cursor-zoom-out' : 'hover:scale-105'
-                    }`}
-                  />
+                  <div className="aspect-[4/3] w-full overflow-hidden">
+                    <img
+                      src={activeImage}
+                      alt={title}
+                      className={`h-full w-full object-cover object-center transition-transform duration-300 ${
+                        zoomed ? 'scale-125 cursor-zoom-out' : 'hover:scale-105'
+                      }`}
+                    />
+                  </div>
                 ) : (
                   <div className="flex aspect-[4/3] items-center justify-center">
                     <Eye size={48} className="text-[#C9A227]" />
@@ -371,7 +375,7 @@ export default function ProductDetails() {
               <div className="flex items-center gap-2 rounded-[12px] bg-[#F7F8FA] px-4 py-3 text-xs text-[#4B5563]">
                 <ShieldCheck size={16} className="shrink-0 text-[#C9A227]" />
                 <span>
-                  Orders are finalized via WhatsApp (+91 8179103796) and manually verified by Nandini Opticals.
+                  Orders are finalized via WhatsApp (+91 8142772048) and manually verified by Nandini Opticals.
                 </span>
               </div>
             </div>

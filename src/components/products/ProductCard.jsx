@@ -46,7 +46,7 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist })
               src={currentImg}
               alt={product.name}
               loading="lazy"
-              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
+              className="h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-105"
             />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center text-[#4B5563]">

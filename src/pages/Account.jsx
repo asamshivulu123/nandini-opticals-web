@@ -328,12 +328,12 @@ export default function Account() {
                     to={`/products/${w.products?.slug}`}
                     className="flex items-center gap-3 rounded-[10px] border border-[#E5E7EB] p-3 hover:border-[#14213D]"
                   >
-                    <div className="h-14 w-16 shrink-0 rounded-[8px] bg-[#F7F8FA] overflow-hidden">
+                    <div className="h-14 w-16 shrink-0 rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA] overflow-hidden">
                       {w.products?.product_images?.[0]?.image_url && (
                         <img
                           src={w.products.product_images[0].image_url}
                           alt={w.products.name}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-cover object-center"
                         />
                       )}
                     </div>

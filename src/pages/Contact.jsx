@@ -15,7 +15,7 @@ export default function Contact() {
   const { settings } = useSite();
   const biz = settings.business || {};
 
-  useDocumentTitle('Contact Us', 'Visit or contact Nandini Opticals in Sircilla, Telangana on WhatsApp (+91 8179103796).');
+  useDocumentTitle('Contact Us', 'Visit or contact Nandini Opticals in Sircilla, Telangana on WhatsApp (+91 8142772048).');
 
   const [form, setForm] = useState({ name: '', mobileNumber: '', subject: '', message: '' });
   const [submitting, setSubmitting] = useState(false);

@@ -34,8 +34,15 @@ app.use(
       return callback(null, { origin: true, credentials: true });
     }
     try {
-      const originHost = new URL(origin).host;
+      const parsedOrigin = new URL(origin);
+      const originHost = parsedOrigin.host;
       if (originHost && originHost === req.get('host')) {
+        return callback(null, { origin: true, credentials: true });
+      }
+      if (
+        env.nodeEnv !== 'production' &&
+        (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1')
+      ) {
         return callback(null, { origin: true, credentials: true });
       }
     } catch {
@@ -89,7 +96,7 @@ app.get('/runtime-config.js', (req, res) => {
       env.clerkPublishableKey && !env.clerkPublishableKey.includes('your-clerk-publishable-key')
         ? env.clerkPublishableKey
         : '',
-    whatsappDigits: env.whatsappDigits || '918179103796',
+    whatsappDigits: env.whatsappDigits || '918142772048',
   };
 
   res.type('application/javascript');
@@ -100,7 +107,7 @@ app.get('/runtime-config.js', (req, res) => {
 app.get('/sitemap.xml', async (req, res) => {
   const fallbackHost = req.get('host') ? `${req.protocol}://${req.get('host')}` : 'http://localhost:5000';
   const baseUrl = (env.siteUrl || fallbackHost).replace(/\/$/, '');
-  const staticUrls = ['/', '/products', '/reviews', '/about', '/book-eye-test', '/contact'];
+  const staticUrls = ['/', '/products', '/reviews', '/about', '/explore', '/book-eye-test', '/contact'];
   let productUrls = [];
 
   if (isSupabaseConfigured()) {

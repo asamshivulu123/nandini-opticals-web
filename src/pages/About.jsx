@@ -10,7 +10,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 const FAQS = [
   {
     q: 'How do I place an order on Nandini Opticals?',
-    a: 'Select your preferred frame, customize your lens usage, coatings, and prescription, and click "Place Order via WhatsApp". Your formatted order enquiry opens in WhatsApp (+91 8179103796) for direct confirmation by our store owner.',
+    a: 'Select your preferred frame, customize your lens usage, coatings, and prescription, and click "Place Order via WhatsApp". Your formatted order enquiry opens in WhatsApp (+91 8142772048) for direct confirmation by our store owner.',
   },
   {
     q: 'Do you accept online payments?',
@@ -86,11 +86,13 @@ export default function About() {
           <div className="lg:col-span-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA]">
               {content.storeImageUrl ? (
-                <img
-                  src={content.storeImageUrl}
-                  alt="Nandini Opticals Store"
-                  className="aspect-[4/3] w-full object-cover"
-                />
+                <div className="aspect-[4/3] w-full overflow-hidden">
+                  <img
+                    src={content.storeImageUrl}
+                    alt="Nandini Opticals Store"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
               ) : (
                 <div className="flex aspect-[4/3] flex-col items-center justify-center p-6 text-center">
                   <Award size={30} className="text-[#C9A227]" />
@@ -101,11 +103,13 @@ export default function About() {
             </div>
             <div className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA]">
               {content.teamImageUrl ? (
-                <img
-                  src={content.teamImageUrl}
-                  alt="Nandini Opticals Team"
-                  className="aspect-[4/3] w-full object-cover"
-                />
+                <div className="aspect-[4/3] w-full overflow-hidden">
+                  <img
+                    src={content.teamImageUrl}
+                    alt="Nandini Opticals Team"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
               ) : (
                 <div className="flex aspect-[4/3] flex-col items-center justify-center p-6 text-center">
                   <Users size={30} className="text-[#C9A227]" />

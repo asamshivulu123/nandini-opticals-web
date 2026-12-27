@@ -92,12 +92,12 @@ export function CartDrawer() {
                       key={item.id}
                       className="flex gap-4 rounded-[12px] border border-[#E5E7EB] p-3.5"
                     >
-                      <div className="h-20 w-24 shrink-0 overflow-hidden rounded-[8px] bg-[#F7F8FA]">
+                      <div className="h-20 w-24 shrink-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
                         {primaryImage ? (
                           <img
                             src={primaryImage}
                             alt={item.products?.name || 'Frame'}
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover object-center"
                           />
                         ) : (
                           <div className="flex h-full items-center justify-center text-xs text-[#4B5563]">

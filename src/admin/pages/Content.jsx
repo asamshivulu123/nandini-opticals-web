@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { CheckCircle2, Upload } from 'lucide-react';
 import { Button } from '../../ui/index.js';
 import { adminApi } from '../services/api.js';
+import { prepareImageForUpload } from '../utils/imageUpload.js';
 
 export default function Content() {
   const [announcement, setAnnouncement] = useState({ enabled: true, text: '', textTe: '' });
@@ -10,6 +11,9 @@ export default function Content() {
   const [about, setAbout] = useState({ title: '', subtitle: '', content: { story: '', storyTe: '', mission: '', commitment: '', storeImageUrl: '', teamImageUrl: '' } });
   const [policies, setPolicies] = useState({ privacyPolicy: '', termsConditions: '' });
   const [statusMsg, setStatusMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [uploadingSlot, setUploadingSlot] = useState(null);
+  const [uploadedAck, setUploadedAck] = useState({});
 
   useEffect(() => {
     adminApi.get('/site-settings').then((res) => {
@@ -38,13 +42,31 @@ export default function Content() {
   }, []);
 
   const uploadMedia = async (file, folder) => {
+    const prepared = await prepareImageForUpload(file);
     const fd = new FormData();
-    fd.append('file', file);
+    fd.append('file', prepared);
     fd.append('folder', folder);
     const res = await adminApi.post('/admin/site-media', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return res.data?.data?.publicUrl;
+  };
+
+  const handleMediaUpload = async (slot, folder, file, onUrl) => {
+    if (!file) return;
+    setUploadingSlot(slot);
+    setErrorMsg('');
+    try {
+      const url = await uploadMedia(file, folder);
+      if (!url) throw new Error('Image upload did not return a URL.');
+      onUrl(url);
+      setUploadedAck((prev) => ({ ...prev, [slot]: file.name }));
+      showSaved(`${slot === 'hero' ? 'Hero' : slot === 'store' ? 'Store' : 'Team'} image uploaded`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setUploadingSlot(null);
+    }
   };
 
   const showSaved = (msg) => {
@@ -67,6 +89,12 @@ export default function Content() {
           </span>
         )}
       </div>
+
+      {errorMsg && (
+        <div className="rounded-[10px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Announcement Bar */}
       <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-6 space-y-4">
@@ -138,22 +166,39 @@ export default function Content() {
           />
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#14213D]">
-            <Upload size={15} /> Upload Hero Eyewear Image
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#14213D] hover:border-[#14213D]">
+            <Upload size={15} />
+            {uploadingSlot === 'hero' ? 'Uploading...' : 'Upload Hero Eyewear Image'}
             <input
               type="file"
               accept="image/*"
+              disabled={uploadingSlot === 'hero'}
               className="hidden"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
-                if (!file) return;
-                const url = await uploadMedia(file, 'hero');
-                setHero((p) => ({ ...p, content: { ...p.content, heroImageUrl: url } }));
+                e.target.value = '';
+                await handleMediaUpload('hero', 'hero', file, (url) =>
+                  setHero((p) => ({ ...p, content: { ...p.content, heroImageUrl: url } }))
+                );
               }}
             />
           </label>
           {hero.content?.heroImageUrl && (
-            <span className="text-xs text-emerald-700">Hero image attached</span>
+            <div className="flex items-center gap-3">
+              <div className="h-16 w-22 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
+                <img
+                  src={hero.content.heroImageUrl}
+                  alt="Hero preview"
+                  className="h-full w-full object-cover object-center"
+                />
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 size={14} />
+                {uploadedAck.hero
+                  ? `Uploaded "${uploadedAck.hero}" — click Save Hero Section to publish`
+                  : 'Hero image attached'}
+              </span>
+            </div>
           )}
         </div>
         <Button
@@ -247,35 +292,80 @@ export default function Content() {
           />
         </div>
 
-        <div className="flex flex-wrap gap-4">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#14213D]">
-            <Upload size={15} /> Upload Store Photo
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const url = await uploadMedia(file, 'store');
-                setAbout((p) => ({ ...p, content: { ...p.content, storeImageUrl: url } }));
-              }}
-            />
-          </label>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#14213D]">
-            <Upload size={15} /> Upload Team Photo
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const url = await uploadMedia(file, 'team');
-                setAbout((p) => ({ ...p, content: { ...p.content, teamImageUrl: url } }));
-              }}
-            />
-          </label>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#14213D] hover:border-[#14213D]">
+              <Upload size={15} />
+              {uploadingSlot === 'store' ? 'Uploading...' : 'Upload Store Photo'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingSlot === 'store'}
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  await handleMediaUpload('store', 'store', file, (url) =>
+                    setAbout((p) => ({ ...p, content: { ...p.content, storeImageUrl: url } }))
+                  );
+                }}
+              />
+            </label>
+            {about.content?.storeImageUrl && (
+              <div className="flex items-center gap-3">
+                <div className="h-16 w-22 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
+                  <img
+                    src={about.content.storeImageUrl}
+                    alt="Store photo preview"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 size={14} />
+                  {uploadedAck.store
+                    ? `Uploaded "${uploadedAck.store}" — click Save About Us Content`
+                    : 'Store photo attached'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#14213D] hover:border-[#14213D]">
+              <Upload size={15} />
+              {uploadingSlot === 'team' ? 'Uploading...' : 'Upload Team Photo'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingSlot === 'team'}
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  await handleMediaUpload('team', 'team', file, (url) =>
+                    setAbout((p) => ({ ...p, content: { ...p.content, teamImageUrl: url } }))
+                  );
+                }}
+              />
+            </label>
+            {about.content?.teamImageUrl && (
+              <div className="flex items-center gap-3">
+                <div className="h-16 w-22 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
+                  <img
+                    src={about.content.teamImageUrl}
+                    alt="Team photo preview"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 size={14} />
+                  {uploadedAck.team
+                    ? `Uploaded "${uploadedAck.team}" — click Save About Us Content`
+                    : 'Team photo attached'}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
         <Button

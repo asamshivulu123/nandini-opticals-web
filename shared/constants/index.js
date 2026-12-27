@@ -7,9 +7,9 @@ export const BUSINESS_INFO = {
   establishedYear: 2000,
   tagline: 'Since 2000',
   positioning: '25+ Years of Excellence in Eye Care',
-  whatsappNumber: '+91 8179103796',
-  whatsappDigits: '918179103796',
-  whatsappUrl: 'https://wa.me/918179103796',
+  whatsappNumber: '+91 8142772048',
+  whatsappDigits: '918142772048',
+  whatsappUrl: 'https://wa.me/918142772048',
   businessType: 'Optical retail store',
   supportedLanguages: ['en', 'te'],
 };

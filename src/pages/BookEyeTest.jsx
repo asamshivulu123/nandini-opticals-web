@@ -96,7 +96,7 @@ export default function BookEyeTest() {
         <p className="text-sm text-[#4B5563]">
           Your slot for <strong className="text-[#14213D]">{booked.appointment_date}</strong> (
           {booked.appointment_slots?.slot_label}) has been recorded. Send a quick confirmation message on WhatsApp to{' '}
-          <strong className="text-[#14213D]">+91 8179103796</strong>; our store owner will confirm your booking manually.
+          <strong className="text-[#14213D]">+91 8142772048</strong>; our store owner will confirm your booking manually.
         </p>
         <a
           href={waUrl}

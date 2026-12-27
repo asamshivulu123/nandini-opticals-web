@@ -192,3 +192,133 @@ export function buildProductShareWhatsAppMessage(product, productUrl) {
     productUrl,
   ].join('\n');
 }
+
+/**
+ * Extracts and normalizes an Instagram Reel / Post / TV / Share URL (or embed snippet).
+ */
+export function parseInstagramReelUrl(rawInput) {
+  let trimmed = String(rawInput || '').trim();
+  if (!trimmed) {
+    return {
+      isValid: false,
+      isShareLink: false,
+      needsResolve: false,
+      shortcode: '',
+      kind: '',
+      cleanUrl: '',
+      embedUrl: '',
+      inputUrl: '',
+    };
+  }
+
+  // Extract URL from pasted Instagram embed HTML or text containing a link
+  const permalinkMatch = trimmed.match(/data-instgrm-permalink=["']([^"']+)["']/i);
+  if (permalinkMatch) {
+    trimmed = permalinkMatch[1].trim();
+  } else {
+    const urlInTextMatch = trimmed.match(
+      /https?:\/\/(?:www\.|m\.|l\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|vxinstagram\.com)\S+/i
+    );
+    if (urlInTextMatch) {
+      trimmed = urlInTextMatch[0].replace(/["'<>).,;]+$/, '');
+    }
+  }
+
+  const normalizedInput = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    let parsed = new URL(normalizedInput);
+    let host = parsed.hostname.replace(/^(?:www\.|m\.)/i, '').toLowerCase();
+
+    // Unwrap l.instagram.com/?u=<encoded>
+    if (host === 'l.instagram.com' && parsed.searchParams.get('u')) {
+      parsed = new URL(parsed.searchParams.get('u'));
+      host = parsed.hostname.replace(/^(?:www\.|m\.)/i, '').toLowerCase();
+    }
+
+    const allowedHosts = new Set([
+      'instagram.com',
+      'instagr.am',
+      'ddinstagram.com',
+      'kkinstagram.com',
+      'vxinstagram.com',
+    ]);
+
+    if (!allowedHosts.has(host)) {
+      return {
+        isValid: false,
+        isShareLink: false,
+        needsResolve: false,
+        shortcode: '',
+        kind: '',
+        cleanUrl: '',
+        embedUrl: '',
+        inputUrl: '',
+      };
+    }
+
+    // Handle Instagram mobile share links: /share/reel/<token>, /share/p/<token>, /share/<token>
+    const shareMatch = parsed.pathname.match(/^\/share\/(?:(reel|reels|p|tv)\/)?([A-Za-z0-9_-]+)/i);
+    if (shareMatch) {
+      const shareKind = shareMatch[1]
+        ? shareMatch[1].toLowerCase() === 'reels'
+          ? 'reel'
+          : shareMatch[1].toLowerCase()
+        : 'reel';
+      const token = shareMatch[2];
+      const cleanShareUrl = `https://www.instagram.com/share/${shareMatch[1] ? `${shareKind}/` : ''}${token}/`;
+      return {
+        isValid: true,
+        isShareLink: true,
+        needsResolve: true,
+        shortcode: token,
+        kind: shareKind,
+        cleanUrl: cleanShareUrl,
+        embedUrl: '',
+        inputUrl: parsed.toString(),
+      };
+    }
+
+    // Handle instagr.am/p/<shortcode> or instagram.com/(<user>/)?(reel|reels|p|tv)/<shortcode>
+    const match = parsed.pathname.match(/^\/(?:[^/]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+    if (!match) {
+      return {
+        isValid: false,
+        isShareLink: false,
+        needsResolve: false,
+        shortcode: '',
+        kind: '',
+        cleanUrl: '',
+        embedUrl: '',
+        inputUrl: '',
+      };
+    }
+
+    const rawKind = match[1].toLowerCase();
+    const kind = rawKind === 'reels' ? 'reel' : rawKind;
+    const shortcode = match[2];
+    const cleanUrl = `https://www.instagram.com/${kind}/${shortcode}/`;
+    const embedUrl = `https://www.instagram.com/${kind}/${shortcode}/embed/`;
+
+    return {
+      isValid: true,
+      isShareLink: false,
+      needsResolve: false,
+      shortcode,
+      kind,
+      cleanUrl,
+      embedUrl,
+      inputUrl: parsed.toString(),
+    };
+  } catch {
+    return {
+      isValid: false,
+      isShareLink: false,
+      needsResolve: false,
+      shortcode: '',
+      kind: '',
+      cleanUrl: '',
+      embedUrl: '',
+      inputUrl: '',
+    };
+  }
+}

@@ -98,7 +98,7 @@ export default function Checkout() {
         <h1 className="text-2xl font-bold text-[#14213D]">Send Your Order on WhatsApp</h1>
         <p className="text-sm text-[#4B5563]">
           Your order enquiry has been saved. Tap the button below to open WhatsApp and press Send to{' '}
-          <strong className="text-[#14213D]">+91 8179103796</strong>. Orders are confirmed manually by Nandini Opticals.
+          <strong className="text-[#14213D]">+91 8142772048</strong>. Orders are confirmed manually by Nandini Opticals.
         </p>
         <div className="flex flex-col justify-center gap-3 sm:flex-row">
           <a
@@ -143,7 +143,7 @@ export default function Checkout() {
     <PageTransition className="mx-auto max-w-[1100px] px-4 py-10 sm:px-6">
       <h1 className="text-2xl font-bold text-[#14213D]">WhatsApp Order Checkout</h1>
       <p className="mt-1 text-sm text-[#4B5563]">
-        No online payment required. Complete your details to send your order to Nandini Opticals (+91 8179103796).
+        No online payment required. Complete your details to send your order to Nandini Opticals (+91 8142772048).
       </p>
 
       <form onSubmit={handlePlaceOrder} className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">

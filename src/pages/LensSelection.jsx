@@ -1123,7 +1123,7 @@ export default function LensSelection() {
                     </h2>
                     <p className="mt-2 mx-auto max-w-lg text-sm text-[#4B5563]">
                       Click below to open WhatsApp with your formatted order enquiry to{' '}
-                      <strong className="text-[#14213D]">+91 8179103796</strong>, then press Send.
+                      <strong className="text-[#14213D]">+91 8142772048</strong>, then press Send.
                       Our store owner will manually review and confirm your order.
                     </p>
                   </div>
@@ -1204,12 +1204,12 @@ export default function LensSelection() {
           <div className="sticky top-24 rounded-[12px] border border-[#E5E7EB] bg-white p-5 space-y-4">
             <h3 className="text-base font-semibold text-[#14213D]">Order Summary</h3>
             <div className="flex gap-3.5 border-b border-[#E5E7EB] pb-4">
-              <div className="h-16 w-20 shrink-0 overflow-hidden rounded-[8px] bg-[#F7F8FA]">
+              <div className="h-16 w-20 shrink-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
                 {product.product_images?.[0]?.image_url && (
                   <img
                     src={product.product_images[0].image_url}
                     alt={product.name}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-center"
                   />
                 )}
               </div>
@@ -1244,7 +1244,7 @@ export default function LensSelection() {
             </div>
 
             <p className="rounded-[10px] bg-[#F7F8FA] p-3 text-xs text-[#4B5563]">
-              No online payment. Final pricing and availability are confirmed directly by Nandini Opticals on WhatsApp (+91 8179103796).
+              No online payment. Final pricing and availability are confirmed directly by Nandini Opticals on WhatsApp (+91 8142772048).
             </p>
           </div>
         </aside>

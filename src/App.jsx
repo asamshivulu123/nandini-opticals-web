@@ -15,6 +15,7 @@ const ProductDetails = lazy(() => import('./pages/ProductDetails.jsx'));
 const LensSelection = lazy(() => import('./pages/LensSelection.jsx'));
 const Reviews = lazy(() => import('./pages/Reviews.jsx'));
 const About = lazy(() => import('./pages/About.jsx'));
+const Explore = lazy(() => import('./pages/Explore.jsx'));
 const BookEyeTest = lazy(() => import('./pages/BookEyeTest.jsx'));
 const Contact = lazy(() => import('./pages/Contact.jsx'));
 const Cart = lazy(() => import('./pages/Cart.jsx'));
@@ -50,6 +51,7 @@ function StorefrontLayout() {
                   <Route path="/lens-selection/:slug" element={<LensSelection />} />
                   <Route path="/reviews" element={<Reviews />} />
                   <Route path="/about" element={<About />} />
+                  <Route path="/explore" element={<Explore />} />
                   <Route path="/book-eye-test" element={<BookEyeTest />} />
                   <Route path="/contact" element={<Contact />} />
                   <Route path="/cart" element={<Cart />} />

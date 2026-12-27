@@ -23,5 +23,5 @@ export const runtimeConfig = {
   clerkPublishableKey:
     runtime.clerkPublishableKey || import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '',
   whatsappDigits:
-    runtime.whatsappDigits || import.meta.env.VITE_WHATSAPP_DIGITS || '918179103796',
+    runtime.whatsappDigits || import.meta.env.VITE_WHATSAPP_DIGITS || '918142772048',
 };

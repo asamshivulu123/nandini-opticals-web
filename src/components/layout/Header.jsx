@@ -50,6 +50,7 @@ export function Header() {
     { to: '/products', label: t('nav.products') },
     { to: '/reviews', label: t('nav.reviews') },
     { to: '/about', label: t('nav.about') },
+    { to: '/explore', label: t('nav.explore') },
     { to: '/book-eye-test', label: t('nav.bookEyeTest') },
     { to: '/contact', label: t('nav.contact') },
   ];

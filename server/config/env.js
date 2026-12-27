@@ -28,5 +28,5 @@ export const env = {
   clerkJwtKey: process.env.CLERK_JWT_KEY || '',
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
   siteUrl: process.env.SITE_URL || '',
-  whatsappDigits: process.env.WHATSAPP_DIGITS || '918179103796',
+  whatsappDigits: process.env.WHATSAPP_DIGITS || '918142772048',
 };

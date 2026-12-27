@@ -20,6 +20,7 @@ import {
   adminListProducts,
   adminListReviews,
   adminModerateReview,
+  adminResolveExploreReel,
   adminSetPrimaryImage,
   adminToggleReviewEligibility,
   adminUpdateAppointment,
@@ -93,6 +94,7 @@ router.patch('/contact-enquiries/:id', adminUpdateContactEnquiry);
 router.patch('/site-settings', adminUpdateSiteSettings);
 router.patch('/homepage-sections/:sectionKey', adminUpdateHomepageSection);
 router.post('/site-media', uploadSingleMedia, adminUploadSiteMedia);
+router.post('/explore/resolve', adminResolveExploreReel);
 
 router.get('/audit-logs', adminListAuditLogs);
 

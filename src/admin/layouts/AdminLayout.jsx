@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   ExternalLink,
   FileText,
+  Film,
   FolderTree,
   Glasses,
   LayoutDashboard,
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { to: '/admin/reviews', label: 'Reviews', icon: Star },
   { to: '/admin/appointments', label: 'Appointments', icon: CalendarCheck },
   { to: '/admin/customers', label: 'Customers', icon: Users },
+  { to: '/admin/explore', label: 'Explore (Reels)', icon: Film },
   { to: '/admin/content', label: 'Website Content', icon: LayoutTemplate },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];

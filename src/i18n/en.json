@@ -4,6 +4,7 @@
     "products": "Products",
     "reviews": "Reviews",
     "about": "About Us",
+    "explore": "Explore",
     "bookEyeTest": "Book Eye Test",
     "contact": "Contact",
     "signIn": "Sign In",
@@ -39,6 +40,10 @@
     "noReviewsYet": "Customer reviews approved by our store will appear here.",
     "aboutHeading": "About Nandini Opticals",
     "knowMoreAboutUs": "Know More About Us",
+    "exploreReelsBadge": "Instagram Reels",
+    "exploreReelsHeading": "Explore Our Reels",
+    "exploreReelsSubtitle": "Watch frame showcases, try-ons, and eye care highlights from Nandini Opticals.",
+    "viewAllReels": "View All Reels",
     "eyeTestHeading": "Book Your Eye Test",
     "eyeTestDesc": "Visit Nandini Opticals for personalized eye care and professional assistance.",
     "bookAppointment": "Book Appointment",
@@ -101,7 +106,7 @@
     "step6": "Review Order",
     "step7": "WhatsApp Order",
     "placeOrderWhatsApp": "Place Order via WhatsApp",
-    "whatsappNotice": "Your order is NOT confirmed until our store owner verifies and replies on WhatsApp (+91 8179103796)."
+    "whatsappNotice": "Your order is NOT confirmed until our store owner verifies and replies on WhatsApp (+91 8142772048)."
   },
   "common": {
     "next": "Continue",

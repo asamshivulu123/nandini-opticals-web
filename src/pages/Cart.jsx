@@ -61,12 +61,12 @@ export default function Cart() {
                   key={item.id}
                   className="flex flex-col gap-4 rounded-[12px] border border-[#E5E7EB] bg-white p-4 sm:flex-row sm:items-center"
                 >
-                  <div className="h-24 w-32 shrink-0 overflow-hidden rounded-[8px] bg-[#F7F8FA]">
+                  <div className="h-24 w-32 shrink-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
                     {img && (
                       <img
                         src={img}
                         alt={item.products?.name}
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-cover object-center"
                       />
                     )}
                   </div>
@@ -128,7 +128,7 @@ export default function Cart() {
                 <span>{formatINR(estimatedTotal)}</span>
               </div>
               <p className="text-xs text-[#4B5563]">
-                Continue to review your customer details and submit your order directly to Nandini Opticals on WhatsApp (+91 8179103796).
+                Continue to review your customer details and submit your order directly to Nandini Opticals on WhatsApp (+91 8142772048).
               </p>
               <Button variant="gold" onClick={() => navigate('/checkout')} className="w-full">
                 Continue to WhatsApp Order

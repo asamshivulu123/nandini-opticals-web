@@ -20,6 +20,7 @@ import 'swiper/css/navigation';
 import 'swiper/css/pagination';
 import { Badge, Button, EmptyState, ProductCardSkeleton, StarRating } from '../ui/index.js';
 import { FadeUp, RevealSection } from '../components/common/MotionPrimitives.jsx';
+import { ReelsCarouselSection } from '../components/explore/ReelsCarouselSection.jsx';
 import { ProductCard } from '../components/products/ProductCard.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSite } from '../context/SiteContext.jsx';
@@ -30,7 +31,7 @@ export default function Home() {
   const { t, i18n } = useTranslation();
   const isTe = i18n.language === 'te';
   const { isAuthenticated, profile } = useAuth();
-  const { settings, sections, categories, realtimeTick } = useSite();
+  const { settings, sections, categories, exploreReels, realtimeTick } = useSite();
 
   useDocumentTitle('Home', 'Nandini Opticals in Sircilla, Telangana (Since 2000).');
 
@@ -216,11 +217,13 @@ export default function Home() {
               className="relative overflow-hidden rounded-[16px] border border-[#E5E7EB] bg-white shadow-[0_20px_50px_rgba(20,33,61,0.08)]"
             >
               {heroImageUrl ? (
-                <img
-                  src={heroImageUrl}
-                  alt="Nandini Opticals Eyewear Collection"
-                  className="aspect-[4/3] w-full object-cover transition-transform duration-500 hover:scale-[1.02]"
-                />
+                <div className="aspect-[4/3] w-full overflow-hidden bg-[#F7F8FA]">
+                  <img
+                    src={heroImageUrl}
+                    alt="Nandini Opticals Eyewear Collection"
+                    className="h-full w-full object-cover object-center transition-transform duration-500 hover:scale-[1.02]"
+                  />
+                </div>
               ) : (
                 <div className="flex aspect-[4/3] w-full flex-col items-center justify-center bg-gradient-to-br from-[#14213D] via-[#1c2d52] to-[#14213D] p-8 text-center text-white">
                   <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full border border-[#C9A227]/50 bg-white/5">
@@ -283,7 +286,7 @@ export default function Home() {
                     src={cat.image_url}
                     alt={cat.name}
                     loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#F7F8FA] to-[#E5E7EB]/60 text-[#14213D]">
@@ -533,12 +536,14 @@ export default function Home() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white">
               {aboutSection.content?.storeImageUrl ? (
-                <img
-                  src={aboutSection.content.storeImageUrl}
-                  alt="Nandini Opticals Store in Sircilla"
-                  loading="lazy"
-                  className="aspect-[4/3] w-full object-cover"
-                />
+                <div className="aspect-[4/3] w-full overflow-hidden bg-[#F7F8FA]">
+                  <img
+                    src={aboutSection.content.storeImageUrl}
+                    alt="Nandini Opticals Store in Sircilla"
+                    loading="lazy"
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
               ) : (
                 <div className="flex aspect-[4/3] flex-col items-center justify-center bg-[#14213D] p-8 text-center text-white">
                   <Award size={40} className="mb-3 text-[#C9A227]" />
@@ -567,7 +572,10 @@ export default function Home() {
         </div>
       </RevealSection>
 
-      {/* Section 9: Eye Test Booking CTA */}
+      {/* Section 9: Explore Reels (Instagram Reels with Left/Right Scroll) */}
+      <ReelsCarouselSection reels={exploreReels} />
+
+      {/* Section 10: Eye Test Booking CTA */}
       <RevealSection className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8">
         <div className="flex flex-col items-start justify-between gap-6 rounded-[16px] bg-[#14213D] p-8 text-white sm:p-12 lg:flex-row lg:items-center">
           <div className="max-w-2xl space-y-3">

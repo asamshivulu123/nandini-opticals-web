@@ -30,6 +30,6 @@ Nandini Opticals runs from a single unified folder (`nandini_opticals/`) serving
   - `CLERK_JWT_KEY` (optional)
   - `CORS_ORIGINS=https://your-domain.com`
   - `SITE_URL=https://your-domain.com`
-  - `WHATSAPP_DIGITS=918179103796`
+  - `WHATSAPP_DIGITS=918142772048`
 
 Note: `server/app.js` serves `dist/` (including `/admin`) and dynamically injects public keys via `/runtime-config.js`, so you only need to deploy this single folder.

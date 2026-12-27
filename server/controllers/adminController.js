@@ -1,6 +1,7 @@
 import { slugify } from '../../shared/index.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { logAdminAction } from '../services/auditService.js';
+import { resolveInstagramReel } from '../services/instagramService.js';
 import {
   createShortLivedPrescriptionUrl,
   uploadPublicBucketImage,
@@ -251,6 +252,16 @@ export const adminUploadProductImages = asyncHandler(async (req, res) => {
     .eq('product_id', productId);
 
   const existingCount = count || 0;
+  const requestedSortOrder =
+    req.body.sortOrder !== undefined && req.body.sortOrder !== ''
+      ? Number(req.body.sortOrder)
+      : null;
+  const requestedPrimary = req.body.isPrimary === 'true' || req.body.isPrimary === true;
+
+  if (requestedPrimary) {
+    await supabase.from('product_images').update({ is_primary: false }).eq('product_id', productId);
+  }
+
   const inserted = [];
 
   for (let idx = 0; idx < req.files.length; idx += 1) {
@@ -269,8 +280,8 @@ export const adminUploadProductImages = asyncHandler(async (req, res) => {
         image_url: publicUrl,
         storage_path: storagePath,
         alt_text: req.body.altText || file.originalname,
-        sort_order: existingCount + idx,
-        is_primary: existingCount === 0 && idx === 0,
+        sort_order: requestedSortOrder !== null ? requestedSortOrder + idx : existingCount + idx,
+        is_primary: requestedPrimary ? idx === 0 : existingCount === 0 && idx === 0,
       })
       .select('*')
       .single();
@@ -756,6 +767,13 @@ export const adminUploadSiteMedia = asyncHandler(async (req, res) => {
   const folder = req.body.folder || 'general';
   const result = await uploadPublicBucketImage(supabase, 'site-media', folder, req.file);
   res.status(201).json({ success: true, data: result });
+});
+
+export const adminResolveExploreReel = asyncHandler(async (req, res) => {
+  const { url } = req.body || {};
+  if (!url) throw new AppError('Instagram URL is required', 400, 'VALIDATION_ERROR');
+  const data = await resolveInstagramReel(url, { forceRefresh: true });
+  res.json({ success: true, data });
 });
 
 export const adminListAuditLogs = asyncHandler(async (req, res) => {

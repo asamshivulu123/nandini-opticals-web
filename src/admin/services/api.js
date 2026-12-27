@@ -22,8 +22,13 @@ adminApi.interceptors.request.use(async (config) => {
 adminApi.interceptors.response.use(
   (res) => res,
   (err) => {
+    const apiMessage = err.response?.data?.error?.message;
     const message =
-      err.response?.data?.error?.message || err.message || 'Admin API request failed';
+      apiMessage ||
+      (err.response?.status === 500
+        ? 'Backend server error (500). Ensure the API server is running and check server logs.'
+        : err.message) ||
+      'Admin API request failed';
     return Promise.reject(new Error(message));
   }
 );

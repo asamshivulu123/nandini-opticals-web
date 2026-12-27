@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Image as ImageIcon, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, Image as ImageIcon, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { Badge, Button } from '../../ui/index.js';
 import { adminApi } from '../services/api.js';
+import { prepareImageForUpload } from '../utils/imageUpload.js';
 
 export default function Categories() {
   const [categories, setCategories] = useState([]);
   const [form, setForm] = useState({ name: '', nameTe: '', description: '', imageUrl: '', sortOrder: 0 });
   const [saving, setSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState(null);
+  const [uploadedId, setUploadedId] = useState(null);
   const [editing, setEditing] = useState(null);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -24,13 +26,21 @@ export default function Categories() {
   }, []);
 
   const uploadCategoryImage = async (file) => {
+    const prepared = await prepareImageForUpload(file);
     const fd = new FormData();
-    fd.append('file', file);
+    fd.append('file', prepared);
     fd.append('folder', 'categories');
     const res = await adminApi.post('/admin/site-media', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return res.data?.data?.publicUrl || '';
+  };
+
+  const markUploaded = (id) => {
+    setUploadedId(id);
+    setTimeout(() => {
+      setUploadedId((curr) => (curr === id ? null : curr));
+    }, 4000);
   };
 
   const handleCreate = async (e) => {
@@ -57,6 +67,7 @@ export default function Categories() {
     try {
       const publicUrl = await uploadCategoryImage(file);
       await adminApi.patch(`/admin/categories/${category.id}`, { imageUrl: publicUrl });
+      markUploaded(category.id);
       setStatusMsg(`Updated cover image for ${category.name}`);
       setTimeout(() => setStatusMsg(''), 3000);
       load();
@@ -142,29 +153,49 @@ export default function Categories() {
           onChange={(e) => setForm((p) => ({ ...p, imageUrl: e.target.value }))}
           className="h-11 rounded-[10px] border border-[#E5E7EB] px-3 text-sm"
         />
-        <label className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs font-semibold text-[#14213D] hover:bg-[#E5E7EB]/50">
-          <Upload size={15} />
-          {uploadingId === 'new' ? 'Uploading...' : 'Upload Cover'}
-          <input
-            type="file"
-            accept=".jpg,.jpeg,.png,.webp"
-            className="hidden"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              setUploadingId('new');
-              setErrorMsg('');
-              try {
-                const url = await uploadCategoryImage(file);
-                setForm((p) => ({ ...p, imageUrl: url }));
-              } catch (err) {
-                setErrorMsg(err.message);
-              } finally {
-                setUploadingId(null);
-              }
-            }}
-          />
-        </label>
+        <div className="flex flex-col gap-1.5">
+          <label className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs font-semibold text-[#14213D] hover:bg-[#E5E7EB]/50">
+            <Upload size={15} />
+            {uploadingId === 'new' ? 'Uploading...' : 'Upload Cover'}
+            <input
+              type="file"
+              accept="image/*"
+              disabled={uploadingId === 'new'}
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setUploadingId('new');
+                setErrorMsg('');
+                try {
+                  const url = await uploadCategoryImage(file);
+                  setForm((p) => ({ ...p, imageUrl: url }));
+                  markUploaded('new');
+                  setStatusMsg('Cover image uploaded');
+                  setTimeout(() => setStatusMsg(''), 3000);
+                } catch (err) {
+                  setErrorMsg(err.message);
+                } finally {
+                  setUploadingId(null);
+                }
+              }}
+            />
+          </label>
+          {(uploadedId === 'new' || form.imageUrl) && (
+            <div className="flex items-center gap-2">
+              {form.imageUrl && (
+                <div className="h-8 w-11 shrink-0 overflow-hidden rounded-[6px] border border-[#E5E7EB] bg-[#F7F8FA]">
+                  <img src={form.imageUrl} alt="New cover preview" className="h-full w-full object-cover object-center" />
+                </div>
+              )}
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                <CheckCircle2 size={12} />
+                {uploadedId === 'new' ? 'Image uploaded' : 'Cover attached'}
+              </span>
+            </div>
+          )}
+        </div>
         <input
           type="number"
           placeholder="Sort Order"
@@ -187,7 +218,7 @@ export default function Categories() {
                   <img
                     src={c.image_url}
                     alt={c.name}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-center"
                   />
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center text-[#4B5563]">
@@ -208,6 +239,12 @@ export default function Categories() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              {uploadedId === c.id && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 size={14} />
+                  Uploaded
+                </span>
+              )}
               <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs font-semibold text-[#14213D] hover:border-[#14213D]">
                 <Upload size={14} className="text-[#C9A227]" />
                 {uploadingId === c.id
@@ -217,7 +254,8 @@ export default function Categories() {
                   : 'Upload Cover'}
                 <input
                   type="file"
-                  accept=".jpg,.jpeg,.png,.webp"
+                  accept="image/*"
+                  disabled={uploadingId === c.id}
                   className="hidden"
                   onChange={(e) => {
                     handleRowImageUpload(c, e.target.files?.[0]);
@@ -317,20 +355,48 @@ export default function Categories() {
                     className="h-11 flex-1 rounded-[10px] border border-[#E5E7EB] px-3"
                   />
                   <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs font-semibold text-[#14213D]">
-                    <Upload size={14} /> Upload
+                    <Upload size={14} /> {uploadingId === 'edit' ? 'Uploading...' : 'Upload'}
                     <input
                       type="file"
-                      accept=".jpg,.jpeg,.png,.webp"
+                      accept="image/*"
+                      disabled={uploadingId === 'edit'}
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (!file) return;
-                        const url = await uploadCategoryImage(file);
-                        setEditing((p) => ({ ...p, imageUrl: url }));
+                        setUploadingId('edit');
+                        setErrorMsg('');
+                        try {
+                          const url = await uploadCategoryImage(file);
+                          setEditing((p) => ({ ...p, imageUrl: url }));
+                          markUploaded('edit');
+                        } catch (err) {
+                          setErrorMsg(err.message);
+                        } finally {
+                          setUploadingId(null);
+                        }
                       }}
                     />
                   </label>
                 </div>
+                {(editing.imageUrl || uploadedId === 'edit') && (
+                  <div className="mt-2 flex items-center gap-3">
+                    {editing.imageUrl && (
+                      <div className="h-14 w-20 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
+                        <img
+                          src={editing.imageUrl}
+                          alt="Category cover preview"
+                          className="h-full w-full object-cover object-center"
+                        />
+                      </div>
+                    )}
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                      <CheckCircle2 size={14} />
+                      {uploadedId === 'edit' ? 'Cover image uploaded' : 'Cover image attached'}
+                    </span>
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#14213D]">Sort Order</label>

@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, Plus, Star, Trash2, Upload, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Plus, Star, Trash2, Upload, X } from 'lucide-react';
 import { DEFAULT_FRAME_SHAPES, formatINR } from '../../../shared/index.js';
 import { Badge, Button } from '../../ui/index.js';
 import { adminApi } from '../services/api.js';
+import { prepareImageForUpload } from '../utils/imageUpload.js';
+
+const PHOTO_SLOTS = [
+  { index: 0, label: 'Photo 1 (Front View)', hint: 'Main frame thumbnail' },
+  { index: 1, label: 'Photo 2 (Side View)', hint: 'Temple & angle view' },
+  { index: 2, label: 'Photo 3 (Detail View)', hint: 'Close-up / bridge view' },
+];
 
 const INITIAL_FORM = {
   name: '',
@@ -37,8 +44,12 @@ export default function Products() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
-  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [slotFiles, setSlotFiles] = useState([null, null, null]);
+  const [slotPreviews, setSlotPreviews] = useState([null, null, null]);
   const [editingImages, setEditingImages] = useState([]);
+  const [uploadingSlot, setUploadingSlot] = useState(null);
+  const [slotAck, setSlotAck] = useState({});
+  const [statusMsg, setStatusMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [quickCatOpen, setQuickCatOpen] = useState(false);
@@ -67,11 +78,30 @@ export default function Products() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    return () => {
+      slotPreviews.forEach((p) => {
+        if (p?.url) URL.revokeObjectURL(p.url);
+      });
+    };
+  }, [slotPreviews]);
+
+  const clearSelectedFiles = () => {
+    setSlotPreviews((prev) => {
+      prev.forEach((p) => {
+        if (p?.url) URL.revokeObjectURL(p.url);
+      });
+      return [null, null, null];
+    });
+    setSlotFiles([null, null, null]);
+    setSlotAck({});
+  };
+
   const openCreate = () => {
     setEditingId(null);
     setForm({ ...INITIAL_FORM, categoryId: categories[0]?.id || '' });
     setEditingImages([]);
-    setSelectedFiles([]);
+    clearSelectedFiles();
     setError('');
     setModalOpen(true);
   };
@@ -103,10 +133,135 @@ export default function Products() {
       warrantyInfo: p.warranty_info || '',
       careInstructions: p.care_instructions || '',
     });
-    setEditingImages(p.product_images || []);
-    setSelectedFiles([]);
+    const sortedImgs = [...(p.product_images || [])].sort(
+      (a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)
+    );
+    setEditingImages(sortedImgs);
+    clearSelectedFiles();
     setError('');
     setModalOpen(true);
+  };
+
+  const uploadSingleSlotImage = async (productId, file, slotIndex, isPrimary) => {
+    const prepared = await prepareImageForUpload(file);
+    const fd = new FormData();
+    fd.append('productId', productId);
+    fd.append('sortOrder', String(slotIndex));
+    fd.append('isPrimary', isPrimary ? 'true' : 'false');
+    fd.append('altText', PHOTO_SLOTS[slotIndex]?.label || prepared.name);
+    fd.append('images', prepared);
+    const res = await adminApi.post('/admin/product-images', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data?.data?.[0] || null;
+  };
+
+  const slotExistingImages = React.useMemo(() => {
+    const slots = [null, null, null];
+    const usedIds = new Set();
+    for (const img of editingImages) {
+      const idx = Number(img.sort_order);
+      if (idx >= 0 && idx < 3 && !slots[idx]) {
+        slots[idx] = img;
+        usedIds.add(img.id);
+      }
+    }
+    for (const img of editingImages) {
+      if (usedIds.has(img.id)) continue;
+      const emptyIdx = slots.findIndex((s) => !s);
+      if (emptyIdx === -1) break;
+      slots[emptyIdx] = img;
+      usedIds.add(img.id);
+    }
+    return slots;
+  }, [editingImages]);
+
+  const getSlotExistingImage = (slotIndex) => slotExistingImages[slotIndex] || null;
+
+  const handleSlotFileChange = async (slotIndex, file) => {
+    if (!file) return;
+    setError('');
+
+    if (editingId) {
+      setUploadingSlot(slotIndex);
+      try {
+        const existingInSlot = getSlotExistingImage(slotIndex);
+        const makePrimary = slotIndex === 0 || editingImages.length === 0;
+        const uploadedRow = await uploadSingleSlotImage(editingId, file, slotIndex, makePrimary);
+
+        if (existingInSlot && uploadedRow) {
+          await adminApi.delete(`/admin/product-images/${existingInSlot.id}`).catch(() => {});
+        }
+
+        if (uploadedRow) {
+          setEditingImages((prev) => {
+            const filtered = existingInSlot
+              ? prev.filter((x) => x.id !== existingInSlot.id)
+              : prev;
+            const base = makePrimary
+              ? filtered.map((x) => ({ ...x, is_primary: false }))
+              : filtered;
+            return [...base, uploadedRow].sort(
+              (a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)
+            );
+          });
+          setSlotAck((prev) => ({ ...prev, [slotIndex]: 'Uploaded' }));
+          await loadData();
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setUploadingSlot(null);
+      }
+      return;
+    }
+
+    setUploadingSlot(slotIndex);
+    try {
+      const prepared = await prepareImageForUpload(file);
+      const previewUrl = URL.createObjectURL(prepared);
+      setSlotFiles((prev) => {
+        const next = [...prev];
+        next[slotIndex] = prepared;
+        return next;
+      });
+      setSlotPreviews((prev) => {
+        const next = [...prev];
+        if (next[slotIndex]?.url) URL.revokeObjectURL(next[slotIndex].url);
+        next[slotIndex] = { name: prepared.name, url: previewUrl };
+        return next;
+      });
+      setSlotAck((prev) => ({ ...prev, [slotIndex]: 'Ready on Save' }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleRemoveSlot = async (slotIndex) => {
+    if (editingId) {
+      const existing = getSlotExistingImage(slotIndex);
+      if (!existing) return;
+      await adminApi.delete(`/admin/product-images/${existing.id}`);
+      setEditingImages((prev) => prev.filter((x) => x.id !== existing.id));
+      setSlotAck((prev) => ({ ...prev, [slotIndex]: '' }));
+      loadData();
+      return;
+    }
+
+    setSlotFiles((prev) => {
+      const next = [...prev];
+      next[slotIndex] = null;
+      return next;
+    });
+    setSlotPreviews((prev) => {
+      const next = [...prev];
+      if (next[slotIndex]?.url) URL.revokeObjectURL(next[slotIndex].url);
+      next[slotIndex] = null;
+      return next;
+    });
+    setSlotAck((prev) => ({ ...prev, [slotIndex]: '' }));
   };
 
   const handleSave = async (e) => {
@@ -151,18 +306,32 @@ export default function Products() {
         if (savedProductId) setEditingId(savedProductId);
       }
 
-      if (savedProductId && selectedFiles.length > 0) {
-        const fd = new FormData();
-        fd.append('productId', savedProductId);
-        for (const file of selectedFiles) {
-          fd.append('images', file);
+      let uploadedCount = 0;
+      if (savedProductId) {
+        const hasAnySlotFile = slotFiles.some(Boolean);
+        if (hasAnySlotFile) {
+          for (let i = 0; i < slotFiles.length; i += 1) {
+            const file = slotFiles[i];
+            if (!file) continue;
+            const row = await uploadSingleSlotImage(
+              savedProductId,
+              file,
+              i,
+              uploadedCount === 0 && i === 0
+            );
+            if (row) uploadedCount += 1;
+          }
         }
-        await adminApi.post('/admin/product-images', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
       }
 
+      clearSelectedFiles();
       setModalOpen(false);
+      setStatusMsg(
+        uploadedCount > 0
+          ? `Frame saved and ${uploadedCount} image(s) uploaded.`
+          : 'Frame saved successfully.'
+      );
+      setTimeout(() => setStatusMsg(''), 4000);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -191,9 +360,17 @@ export default function Products() {
             Changes appear on the customer storefront immediately without redeployment.
           </p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus size={16} /> Add Frame
-        </Button>
+        <div className="flex items-center gap-3">
+          {statusMsg && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-4 py-1.5 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 size={14} />
+              {statusMsg}
+            </span>
+          )}
+          <Button onClick={openCreate}>
+            <Plus size={16} /> Add Frame
+          </Button>
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-[12px] border border-[#E5E7EB] bg-white">
@@ -230,9 +407,9 @@ export default function Products() {
                   <tr key={p.id}>
                     <td className="p-4">
                       <div className="flex items-center gap-3">
-                        <div className="h-12 w-14 shrink-0 overflow-hidden rounded-[8px] bg-[#F7F8FA]">
+                        <div className="h-12 w-14 shrink-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
                           {img && (
-                            <img src={img} alt={p.name} className="h-full w-full object-cover" />
+                            <img src={img} alt={p.name} className="h-full w-full object-cover object-center" />
                           )}
                         </div>
                         <div>
@@ -600,62 +777,115 @@ export default function Products() {
                 </label>
               </div>
 
-              {/* Existing & New Images */}
+              {/* 3 Dedicated Frame Photo Slots */}
               <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 space-y-3">
-                <p className="text-xs font-semibold text-[#14213D]">Frame Photographs</p>
-                {editingImages.length > 0 && (
-                  <div className="flex flex-wrap gap-3">
-                    {editingImages.map((img) => (
-                      <div key={img.id} className="relative h-20 w-24 rounded-[8px] overflow-hidden border border-[#E5E7EB] bg-white">
-                        <img src={img.image_url} alt="" className="h-full w-full object-cover" />
-                        <div className="absolute bottom-1 left-1 right-1 flex justify-between">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await adminApi.patch(`/admin/product-images/${img.id}/primary`);
-                              loadData();
-                              setEditingImages((prev) =>
-                                prev.map((x) => ({ ...x, is_primary: x.id === img.id }))
-                              );
-                            }}
-                            title="Set Primary"
-                            className={`rounded p-1 ${img.is_primary ? 'bg-[#C9A227] text-[#14213D]' : 'bg-white/90 text-[#4B5563]'} cursor-pointer`}
-                          >
-                            <Star size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await adminApi.delete(`/admin/product-images/${img.id}`);
-                              setEditingImages((prev) => prev.filter((x) => x.id !== img.id));
-                              loadData();
-                            }}
-                            className="rounded bg-white/90 p-1 text-red-600 cursor-pointer"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-semibold text-[#14213D]">
-                  <Upload size={15} />
-                  Select Frame Images (JPG, PNG, WebP)
-                  <input
-                    type="file"
-                    multiple
-                    accept=".jpg,.jpeg,.png,.webp"
-                    className="hidden"
-                    onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
-                  />
-                </label>
-                {selectedFiles.length > 0 && (
-                  <p className="text-xs text-emerald-700">
-                    {selectedFiles.length} file(s) ready to upload on save.
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#14213D]">
+                    Frame Photographs (Upload up to 3 Different Photos)
                   </p>
-                )}
+                  <span className="text-[11px] text-[#4B5563]">
+                    Each image fits cleanly to the frame
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {PHOTO_SLOTS.map((slot) => {
+                    const existing = editingId ? getSlotExistingImage(slot.index) : null;
+                    const localPreview = !editingId ? slotPreviews[slot.index] : null;
+                    const previewUrl = existing?.image_url || localPreview?.url || '';
+                    const isUploadingThis = uploadingSlot === slot.index;
+                    const ack = slotAck[slot.index];
+
+                    return (
+                      <div
+                        key={slot.index}
+                        className="flex flex-col rounded-[10px] border border-[#E5E7EB] bg-white p-3 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <div>
+                            <p className="text-xs font-semibold text-[#14213D]">{slot.label}</p>
+                            <p className="text-[10px] text-[#4B5563]">{slot.hint}</p>
+                          </div>
+                          {existing?.is_primary && (
+                            <span className="rounded bg-[#C9A227]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#14213D]">
+                              Primary
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[8px] border border-dashed border-[#E5E7EB] bg-[#F7F8FA]">
+                          {previewUrl ? (
+                            <>
+                              <img
+                                src={previewUrl}
+                                alt={slot.label}
+                                className="h-full w-full object-cover object-center"
+                              />
+                              <div className="absolute right-1.5 top-1.5 flex gap-1">
+                                {existing && !existing.is_primary && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await adminApi.patch(`/admin/product-images/${existing.id}/primary`);
+                                      loadData();
+                                      setEditingImages((prev) =>
+                                        prev.map((x) => ({ ...x, is_primary: x.id === existing.id }))
+                                      );
+                                    }}
+                                    title="Set as Primary"
+                                    className="rounded bg-white/95 p-1 text-[#4B5563] shadow-xs hover:text-[#C9A227] cursor-pointer"
+                                  >
+                                    <Star size={12} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveSlot(slot.index)}
+                                  title="Remove photo"
+                                  className="rounded bg-white/95 p-1 text-red-600 shadow-xs hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex h-full flex-col items-center justify-center text-center p-2 text-[#4B5563]">
+                              <Upload size={18} className="text-[#C9A227]" />
+                              <span className="mt-1 text-[11px]">No photo yet</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <label className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 text-xs font-semibold text-[#14213D] hover:border-[#14213D]">
+                          <Upload size={13} />
+                          {isUploadingThis
+                            ? 'Uploading...'
+                            : previewUrl
+                            ? `Change Photo ${slot.index + 1}`
+                            : `Upload Photo ${slot.index + 1}`}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={isUploadingThis}
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              await handleSlotFileChange(slot.index, file);
+                            }}
+                          />
+                        </label>
+
+                        {ack && (
+                          <span className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700">
+                            <CheckCircle2 size={12} />
+                            {ack}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {error && (

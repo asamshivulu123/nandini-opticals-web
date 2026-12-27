@@ -74,6 +74,11 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link to="/explore" className="hover:text-white transition-colors">
+                  {t('nav.explore')}
+                </Link>
+              </li>
+              <li>
                 <Link to="/book-eye-test" className="hover:text-white transition-colors">
                   {t('nav.bookEyeTest')}
                 </Link>

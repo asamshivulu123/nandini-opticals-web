@@ -108,9 +108,9 @@ VALUES
       "city": "Sircilla",
       "state": "Telangana",
       "country": "India",
-      "whatsappNumber": "+91 8179103796",
-      "whatsappDigits": "918179103796",
-      "phoneNumber": "+91 8179103796",
+      "whatsappNumber": "+91 8142772048",
+      "whatsappDigits": "918142772048",
+      "phoneNumber": "+91 8142772048",
       "email": "Configure store email in Admin Settings",
       "address": "Sircilla, Telangana, India (Configure full street address in Admin Settings)",
       "timings": "Configure store timings in Admin Settings",
@@ -141,10 +141,16 @@ VALUES
     }'::jsonb
   ),
   (
+    'explore_reels',
+    '{
+      "items": []
+    }'::jsonb
+  ),
+  (
     'policies',
     '{
       "privacyPolicy": "Nandini Opticals respects your privacy. Customer contact details and prescription files are stored securely and used solely to prepare and verify your optical order via WhatsApp and in-store service.",
-      "termsConditions": "All orders submitted through this website are enquiries confirmed manually by Nandini Opticals over WhatsApp (+91 8179103796). Prices, lens compatibility, and stock availability are verified by our store team prior to confirmation."
+      "termsConditions": "All orders submitted through this website are enquiries confirmed manually by Nandini Opticals over WhatsApp (+91 8142772048). Prices, lens compatibility, and stock availability are verified by our store team prior to confirmation."
     }'::jsonb
   )
 ON CONFLICT (key) DO NOTHING;

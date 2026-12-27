@@ -13,6 +13,7 @@ const Prescriptions = lazy(() => import('./pages/Prescriptions.jsx'));
 const Reviews = lazy(() => import('./pages/Reviews.jsx'));
 const Appointments = lazy(() => import('./pages/Appointments.jsx'));
 const Customers = lazy(() => import('./pages/Customers.jsx'));
+const Explore = lazy(() => import('./pages/Explore.jsx'));
 const Content = lazy(() => import('./pages/Content.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 
@@ -54,6 +55,7 @@ export default function AdminRoutes() {
             <Route path="reviews" element={<Reviews />} />
             <Route path="appointments" element={<Appointments />} />
             <Route path="customers" element={<Customers />} />
+            <Route path="explore" element={<Explore />} />
             <Route path="content" element={<Content />} />
             <Route path="settings" element={<Settings />} />
           </Route>

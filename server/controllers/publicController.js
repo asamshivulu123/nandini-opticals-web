@@ -1,5 +1,6 @@
 import { calculateDiscountPercent } from '../../shared/index.js';
 import { getSupabaseAdmin, isSupabaseConfigured } from '../config/supabase.js';
+import { proxyInstagramCdnMedia, resolveInstagramReel } from '../services/instagramService.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -380,4 +381,41 @@ export const getAvailableAppointmentSlots = asyncHandler(async (req, res) => {
     success: true,
     data: { isHoliday: false, holidayReason: '', slots: enrichedSlots },
   });
+});
+
+export const getExploreReelMedia = asyncHandler(async (req, res) => {
+  const { url } = req.query;
+  if (!url) throw new AppError('url query parameter is required', 400, 'VALIDATION_ERROR');
+  const resolved = await resolveInstagramReel(String(url));
+  res.json({
+    success: true,
+    data: {
+      cleanUrl: resolved.cleanUrl,
+      embedUrl: resolved.embedUrl,
+      shortcode: resolved.shortcode,
+      hasDirectVideo: resolved.hasDirectVideo,
+      hasThumbnail: Boolean(resolved.thumbnailUrl),
+      title: resolved.title,
+    },
+  });
+});
+
+export const streamExploreReelVideo = asyncHandler(async (req, res) => {
+  const { url } = req.query;
+  if (!url) throw new AppError('url query parameter is required', 400, 'VALIDATION_ERROR');
+  const resolved = await resolveInstagramReel(String(url));
+  if (!resolved.videoUrl) {
+    throw new AppError('Direct video stream unavailable for this reel', 404, 'VIDEO_UNAVAILABLE');
+  }
+  await proxyInstagramCdnMedia(resolved.videoUrl, req, res, 'video');
+});
+
+export const streamExploreReelThumbnail = asyncHandler(async (req, res) => {
+  const { url } = req.query;
+  if (!url) throw new AppError('url query parameter is required', 400, 'VALIDATION_ERROR');
+  const resolved = await resolveInstagramReel(String(url));
+  if (!resolved.thumbnailUrl) {
+    throw new AppError('Thumbnail unavailable for this reel', 404, 'THUMBNAIL_UNAVAILABLE');
+  }
+  await proxyInstagramCdnMedia(resolved.thumbnailUrl, req, res, 'image');
 });

@@ -5,8 +5,8 @@ import { adminApi } from '../services/api.js';
 export default function Settings() {
   const [biz, setBiz] = useState({
     storeName: 'Nandini Opticals',
-    whatsappNumber: '+91 8179103796',
-    whatsappDigits: '918179103796',
+    whatsappNumber: '+91 8142772048',
+    whatsappDigits: '918142772048',
     email: '',
     address: '',
     timings: '',
