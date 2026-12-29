@@ -25,8 +25,10 @@ import {
   ALLOWED_PRESCRIPTION_MIME_TYPES,
   LENS_USAGES,
   MAX_PRESCRIPTION_FILE_SIZE_BYTES,
+  buildWhatsAppLink,
   customerDetailsSchema,
   formatINR,
+  isHighPowerPrescription,
   manualPrescriptionSchema,
 } from '../../shared/index.js';
 import { Badge, Button, Skeleton } from '../ui/index.js';
@@ -55,8 +57,13 @@ export default function LensSelection() {
   const { t, i18n } = useTranslation();
   const isTe = i18n.language === 'te';
   const { profile, customerData, isAuthenticated, loading: authLoading } = useAuth();
-  const { lensOptions, coatings } = useSite();
+  const { lensOptions, lensUsages: configuredLensUsages } = useSite();
   const { addItem } = useCart();
+
+  const availableUsages =
+    Array.isArray(configuredLensUsages) && configuredLensUsages.length > 0
+      ? configuredLensUsages
+      : LENS_USAGES;
 
   useDocumentTitle('Customize Lenses', 'Select lenses, submit prescription, and order via WhatsApp.');
 
@@ -69,6 +76,32 @@ export default function LensSelection() {
   // Step 1: Lens Usage
   const [lensUsage, setLensUsage] = useState('distance_vision');
 
+  useEffect(() => {
+    if (availableUsages.length > 0 && !availableUsages.some((u) => u.id === lensUsage)) {
+      setLensUsage(availableUsages[0].id);
+    }
+  }, [availableUsages, lensUsage]);
+
+  const currentUsageMeta =
+    availableUsages.find((u) => u.id === lensUsage) || availableUsages[0] || LENS_USAGES[0];
+  const showAddPd =
+    Boolean(currentUsageMeta?.showAddPd) ||
+    lensUsage === 'progressive_lenses' ||
+    lensUsage === 'progressive';
+
+  const handleSelectUsage = (usageId) => {
+    setLensUsage(usageId);
+    const meta = availableUsages.find((u) => u.id === usageId);
+    const nextShowAddPd =
+      Boolean(meta?.showAddPd) ||
+      usageId === 'progressive_lenses' ||
+      usageId === 'progressive';
+    if (!nextShowAddPd) {
+      setRightEye((p) => ({ ...p, add: '', pd: '' }));
+      setLeftEye((p) => ({ ...p, add: '', pd: '' }));
+    }
+  };
+
   // Step 2: Prescription
   const [prescriptionMethod, setPrescriptionMethod] = useState('manual');
   const [rightEye, setRightEye] = useState({ ...EMPTY_EYE });
@@ -80,9 +113,8 @@ export default function LensSelection() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [savedPrescriptionId, setSavedPrescriptionId] = useState(null);
 
-  // Step 3 & 4: Lens Type & Coatings
+  // Step 3: Lens Type
   const [selectedLensId, setSelectedLensId] = useState('');
-  const [selectedCoatingIds, setSelectedCoatingIds] = useState([]);
 
   // Step 5: Customer Details
   const [customer, setCustomer] = useState({
@@ -92,8 +124,8 @@ export default function LensSelection() {
     deliveryMethod: 'store_pickup',
     houseNumber: '',
     streetLocality: '',
-    cityVillage: 'Sircilla',
-    district: 'Rajanna Sircilla',
+    cityVillage: '',
+    district: '',
     pinCode: '',
     landmark: '',
     additionalInstructions: '',
@@ -149,12 +181,51 @@ export default function LensSelection() {
   }, [compatibleLenses, selectedLensId]);
 
   const selectedLens = compatibleLenses.find((l) => l.id === selectedLensId) || null;
-  const selectedCoatingsList = coatings.filter((c) => selectedCoatingIds.includes(c.id));
+
+  const isHighPower =
+    prescriptionMethod === 'manual' && isHighPowerPrescription(rightEye, leftEye);
+
+  const highPowerWhatsAppUrl = buildWhatsAppLink(
+    [
+      'NANDINI OPTICALS – HIGH POWER PRESCRIPTION ENQUIRY',
+      '',
+      `Frame: ${product?.name || '-'} (SKU: ${product?.sku || '-'})`,
+      `Lens Usage: ${currentUsageMeta?.defaultLabel || currentUsageMeta?.label || lensUsage}`,
+      `Right Eye (OD): SPH ${rightEye.sph || '-'}, CYL ${rightEye.cyl || '-'}, AXIS ${rightEye.axis || '-'}${showAddPd ? `, ADD ${rightEye.add || '-'}, PD ${rightEye.pd || '-'}` : ''}`,
+      `Left Eye (OS): SPH ${leftEye.sph || '-'}, CYL ${leftEye.cyl || '-'}, AXIS ${leftEye.axis || '-'}${showAddPd ? `, ADD ${leftEye.add || '-'}, PD ${leftEye.pd || '-'}` : ''}`,
+      '',
+      'For more details above this power range, please contact me soon.',
+    ].join('\n')
+  );
+
+  const hasPriceRange = (lens) =>
+    lens?.min_price !== null &&
+    lens?.min_price !== undefined &&
+    lens?.max_price !== null &&
+    lens?.max_price !== undefined &&
+    Number(lens.max_price) > Number(lens.min_price);
+
+  const formatLensPriceLabel = (lens) => {
+    if (!lens) return 'Standard';
+    if (hasPriceRange(lens)) {
+      return `${formatINR(lens.min_price)} – ${formatINR(lens.max_price)}`;
+    }
+    if (Number(lens.additional_price) > 0) {
+      return `+${formatINR(lens.additional_price)}`;
+    }
+    return lens.whatsapp_more_details ? 'Confirm on WhatsApp' : 'Standard';
+  };
 
   const framePrice = Number(product?.discounted_price || 0);
   const lensPrice = Number(selectedLens?.additional_price || 0);
-  const coatingPrice = selectedCoatingsList.reduce((acc, c) => acc + Number(c.additional_price || 0), 0);
-  const estimatedTotal = framePrice + lensPrice + coatingPrice;
+  const estimatedTotal = framePrice + lensPrice;
+  const selectedHasRange = hasPriceRange(selectedLens);
+  const estimatedMinTotal = selectedHasRange
+    ? framePrice + Number(selectedLens.min_price)
+    : estimatedTotal;
+  const estimatedMaxTotal = selectedHasRange
+    ? framePrice + Number(selectedLens.max_price)
+    : estimatedTotal;
 
   const handleFileSelected = async (file) => {
     setErrorMsg('');
@@ -198,11 +269,21 @@ export default function LensSelection() {
       return;
     }
 
+    const normalizedRightEye = showAddPd ? rightEye : { ...rightEye, add: '', pd: '' };
+    const normalizedLeftEye = showAddPd ? leftEye : { ...leftEye, add: '', pd: '' };
+
     if (step === 2) {
       if (prescriptionMethod === 'manual') {
+        if (isHighPower) {
+          setErrorMsg(
+            'For prescriptions with SPH above +6.00 / below -6.00 or CYL above +2.00 / below -2.00, please continue on WhatsApp — our team will contact you soon.'
+          );
+          window.open(highPowerWhatsAppUrl, '_blank', 'noopener,noreferrer');
+          return;
+        }
         const parsed = manualPrescriptionSchema.safeParse({
-          rightEye,
-          leftEye,
+          rightEye: normalizedRightEye,
+          leftEye: normalizedLeftEye,
           consentToStore,
           includeInWhatsApp: includePrescriptionInWhatsApp,
         });
@@ -238,21 +319,16 @@ export default function LensSelection() {
     }
 
     if (step === 4) {
-      setStep(5);
-      return;
-    }
-
-    if (step === 5) {
       const parsed = customerDetailsSchema.safeParse(customer);
       if (!parsed.success) {
         setErrorMsg(parsed.error.issues[0]?.message || 'Please complete your contact details.');
         return;
       }
-      setStep(6);
+      setStep(5);
       return;
     }
 
-    if (step === 6) {
+    if (step === 5) {
       await handleSubmitWhatsAppOrder();
     }
   };
@@ -261,17 +337,21 @@ export default function LensSelection() {
     setErrorMsg('');
     setAddingToCart(true);
     try {
+      const normalizedRightEye = showAddPd ? rightEye : { ...rightEye, add: '', pd: '' };
+      const normalizedLeftEye = showAddPd ? leftEye : { ...leftEye, add: '', pd: '' };
       await addItem({
         productId: product.id,
         quantity: 1,
         lensUsage,
         lensOptionId: selectedLens?.id || null,
-        coatingIds: selectedCoatingIds,
+        coatingIds: [],
         prescriptionMethod,
         prescriptionId:
           prescriptionMethod === 'uploaded' ? uploadedPrescriptionId : savedPrescriptionId,
         manualPrescription:
-          prescriptionMethod === 'manual' ? { rightEye, leftEye } : {},
+          prescriptionMethod === 'manual'
+            ? { rightEye: normalizedRightEye, leftEye: normalizedLeftEye }
+            : {},
         includePrescriptionInWhatsApp,
       });
     } catch (err) {
@@ -285,6 +365,8 @@ export default function LensSelection() {
     setErrorMsg('');
     setSubmittingOrder(true);
     try {
+      const normalizedRightEye = showAddPd ? rightEye : { ...rightEye, add: '', pd: '' };
+      const normalizedLeftEye = showAddPd ? leftEye : { ...leftEye, add: '', pd: '' };
       const res = await api.post('/order-enquiries', {
         idempotencyKey,
         customer,
@@ -295,20 +377,25 @@ export default function LensSelection() {
             quantity: 1,
             lensUsage,
             lensOptionId: selectedLens?.id || null,
-            coatingIds: selectedCoatingIds,
+            coatingIds: [],
             prescriptionMethod,
             prescriptionId:
               prescriptionMethod === 'uploaded' ? uploadedPrescriptionId : savedPrescriptionId,
             manualPrescription:
               prescriptionMethod === 'manual'
-                ? { rightEye, leftEye, consentToStore: true, includeInWhatsApp: includePrescriptionInWhatsApp }
+                ? {
+                    rightEye: normalizedRightEye,
+                    leftEye: normalizedLeftEye,
+                    consentToStore: true,
+                    includeInWhatsApp: includePrescriptionInWhatsApp,
+                  }
                 : null,
             includePrescriptionInWhatsApp,
           },
         ],
       });
       setOrderResult(res.data?.data);
-      setStep(7);
+      setStep(6);
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -321,12 +408,6 @@ export default function LensSelection() {
     await navigator.clipboard.writeText(orderResult.whatsappMessage);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
-  };
-
-  const toggleCoating = (id) => {
-    setSelectedCoatingIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
   };
 
   if (loadingProduct || authLoading) {
@@ -356,10 +437,9 @@ export default function LensSelection() {
     t('wizard.step4'),
     t('wizard.step5'),
     t('wizard.step6'),
-    t('wizard.step7'),
   ];
 
-  const progressPct = Math.round((step / 7) * 100);
+  const progressPct = Math.round((step / 6) * 100);
 
   return (
     <PageTransition className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6 lg:px-8">
@@ -367,7 +447,7 @@ export default function LensSelection() {
       <div className="rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#4B5563]">
           <span>
-            Step {step} of 7: <strong className="text-[#14213D]">{stepsMeta[step - 1]}</strong>
+            Step {step} of 6: <strong className="text-[#14213D]">{stepsMeta[step - 1]}</strong>
           </span>
           <span className="font-semibold text-[#14213D]">{product.name}</span>
         </div>
@@ -379,7 +459,7 @@ export default function LensSelection() {
             className="h-full rounded-full bg-[#C9A227]"
           />
         </div>
-        <div className="mt-3 hidden grid-cols-7 gap-2 text-[11px] sm:grid">
+        <div className="mt-3 hidden grid-cols-6 gap-2 text-[11px] sm:grid">
           {stepsMeta.map((label, idx) => {
             const num = idx + 1;
             const active = num === step;
@@ -388,7 +468,7 @@ export default function LensSelection() {
               <button
                 key={label}
                 type="button"
-                disabled={num > step || step === 7}
+                disabled={num > step || step === 6}
                 onClick={() => num < step && setStep(num)}
                 className={`flex items-center gap-1.5 text-left transition-colors ${
                   active
@@ -438,14 +518,20 @@ export default function LensSelection() {
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {LENS_USAGES.map((usage) => {
+                    {availableUsages.map((usage) => {
                       const Icon = USAGE_ICONS[usage.icon] || Eye;
                       const selected = lensUsage === usage.id;
+                      const label =
+                        (isTe && usage.labelTe) ||
+                        (usage.labelKey ? t(usage.labelKey) : usage.defaultLabel || usage.label);
+                      const desc =
+                        (isTe && usage.descTe) ||
+                        (usage.descKey ? t(usage.descKey) : usage.defaultDesc || usage.description);
                       return (
                         <button
                           key={usage.id}
                           type="button"
-                          onClick={() => setLensUsage(usage.id)}
+                          onClick={() => handleSelectUsage(usage.id)}
                           className={`flex items-start gap-3.5 rounded-[12px] border p-4 text-left transition-all cursor-pointer ${
                             selected
                               ? 'border-[#14213D] bg-[#14213D]/5 ring-1 ring-[#14213D]'
@@ -460,12 +546,8 @@ export default function LensSelection() {
                             <Icon size={20} />
                           </div>
                           <div>
-                            <p className="text-sm font-semibold text-[#14213D]">
-                              {t(usage.labelKey)}
-                            </p>
-                            <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">
-                              {t(usage.descKey)}
-                            </p>
+                            <p className="text-sm font-semibold text-[#14213D]">{label}</p>
+                            <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">{desc}</p>
                           </div>
                         </button>
                       );
@@ -486,7 +568,13 @@ export default function LensSelection() {
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {[
-                      { id: 'manual', title: 'Enter Manually', desc: 'Type SPH, CYL, AXIS, ADD & PD' },
+                      {
+                        id: 'manual',
+                        title: 'Enter Manually',
+                        desc: showAddPd
+                          ? 'Type SPH, CYL, AXIS, ADD & PD'
+                          : 'Type SPH, CYL & AXIS',
+                      },
                       { id: 'uploaded', title: 'Upload Prescription', desc: 'JPG, PNG or PDF (max 5MB)' },
                       { id: 'store_test', title: 'Visit Store for Eye Test', desc: 'Check power in Sircilla' },
                     ].map((opt) => (
@@ -515,9 +603,14 @@ export default function LensSelection() {
                         <p>
                           <strong>SPH</strong> (Sphere: 0.25 steps, e.g. -1.25),{' '}
                           <strong>CYL</strong> (Cylinder: 0.25 steps),{' '}
-                          <strong>AXIS</strong> (1–180°, required if CYL is non-zero),{' '}
-                          <strong>ADD</strong> (Reading addition in 0.25 steps),{' '}
-                          <strong>PD</strong> (Pupillary Distance in mm).
+                          <strong>AXIS</strong> (1–180°, required if CYL is non-zero)
+                          {showAddPd && (
+                            <>
+                              , <strong>ADD</strong> (Reading addition in 0.25 steps),{' '}
+                              <strong>PD</strong> (Pupillary Distance in mm)
+                            </>
+                          )}
+                          .
                         </p>
                       </div>
 
@@ -535,8 +628,12 @@ export default function LensSelection() {
                               { key: 'sph', label: 'SPH', step: '0.25', min: '-20', max: '20', placeholder: 'e.g. -1.25' },
                               { key: 'cyl', label: 'CYL', step: '0.25', min: '-10', max: '10', placeholder: 'e.g. -0.50' },
                               { key: 'axis', label: 'AXIS (1-180)', step: '1', min: '1', max: '180', placeholder: 'e.g. 90' },
-                              { key: 'add', label: 'ADD', step: '0.25', min: '0', max: '4', placeholder: 'e.g. +1.50' },
-                              { key: 'pd', label: 'PD (mm)', step: '0.5', min: '20', max: '80', placeholder: 'e.g. 31' },
+                              ...(showAddPd
+                                ? [
+                                    { key: 'add', label: 'ADD', step: '0.25', min: '0', max: '4', placeholder: 'e.g. +1.50' },
+                                    { key: 'pd', label: 'PD (mm)', step: '0.5', min: '20', max: '80', placeholder: 'e.g. 31' },
+                                  ]
+                                : []),
                             ].map((field) => (
                               <tr key={field.key}>
                                 <td className="py-3 pr-3 font-medium text-[#14213D]">
@@ -575,6 +672,28 @@ export default function LensSelection() {
                           </tbody>
                         </table>
                       </div>
+
+                      {isHighPower && (
+                        <div className="rounded-[12px] border border-[#C9A227] bg-[#C9A227]/12 p-4 space-y-3">
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-[#14213D]">
+                              High Power Prescription Support
+                            </p>
+                            <p className="text-xs leading-relaxed text-[#4B5563]">
+                              Your entered SPH is above +6.00 / below -6.00 or CYL is above +2.00 / below -2.00. For more details above this point, we will contact you soon.
+                            </p>
+                          </div>
+                          <a
+                            href={highPowerWhatsAppUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#14213D] px-4 text-xs font-semibold text-white hover:bg-[#1d2e54] transition-colors"
+                          >
+                            <MessageCircle size={15} className="text-[#C9A227]" />
+                            Redirect to WhatsApp for More Details →
+                          </a>
+                        </div>
+                      )}
 
                       <div className="space-y-2.5 border-t border-[#E5E7EB] pt-4">
                         <label className="flex items-start gap-2.5 text-sm text-[#14213D] cursor-pointer">
@@ -732,9 +851,7 @@ export default function LensSelection() {
                               <td className="py-2 pr-3 font-semibold text-[#14213D]">{l.name}</td>
                               <td className="py-2 pr-3 text-[#4B5563]">{l.description}</td>
                               <td className="py-2 font-medium text-[#14213D]">
-                                {Number(l.additional_price) > 0
-                                  ? `+${formatINR(l.additional_price)}`
-                                  : 'Included / Store Quote'}
+                                {formatLensPriceLabel(l)}
                               </td>
                             </tr>
                           ))}
@@ -747,6 +864,10 @@ export default function LensSelection() {
                     {compatibleLenses.map((lens) => {
                       const active = selectedLensId === lens.id;
                       const features = Array.isArray(lens.features) ? lens.features : [];
+                      const showWhatsAppDetails = Boolean(lens.whatsapp_more_details || showAddPd);
+                      const lensInquiryUrl = buildWhatsAppLink(
+                        `Hello Nandini Opticals, I would like more details about "${lens.name}" (${formatLensPriceLabel(lens)}) for frame "${product.name}" (SKU: ${product.sku}).`
+                      );
                       return (
                         <button
                           key={lens.id}
@@ -762,7 +883,7 @@ export default function LensSelection() {
                             <p className="text-base font-semibold text-[#14213D]">
                               {isTe && lens.name_te ? lens.name_te : lens.name}
                             </p>
-                            <p className="text-xs text-[#4B5563]">
+                            <p className="text-xs leading-relaxed text-[#4B5563]">
                               {isTe && lens.description_te ? lens.description_te : lens.description}
                             </p>
                             {features.length > 0 && (
@@ -774,12 +895,24 @@ export default function LensSelection() {
                                 ))}
                               </div>
                             )}
+                            {showWhatsAppDetails && (
+                              <div className="pt-1.5">
+                                <a
+                                  href={lensInquiryUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14213D] underline decoration-[#C9A227] underline-offset-4 hover:text-[#C9A227]"
+                                >
+                                  <MessageCircle size={14} className="text-[#C9A227]" />
+                                  For more details, chat on WhatsApp →
+                                </a>
+                              </div>
+                            )}
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="text-base font-bold text-[#14213D]">
-                              {Number(lens.additional_price) > 0
-                                ? `+${formatINR(lens.additional_price)}`
-                                : 'Standard'}
+                              {formatLensPriceLabel(lens)}
                             </p>
                           </div>
                         </button>
@@ -789,61 +922,11 @@ export default function LensSelection() {
                 </div>
               )}
 
-              {/* STEP 4: ADDITIONAL COATINGS */}
+              {/* STEP 4: CUSTOMER DETAILS */}
               {step === 4 && (
                 <div className="space-y-5">
                   <div>
-                    <h2 className="text-xl font-bold text-[#14213D]">4. Additional Lens Coatings</h2>
-                    <p className="mt-1 text-sm text-[#4B5563]">
-                      Enhance durability and visual comfort (optional).
-                    </p>
-                  </div>
-                  <div className="space-y-3">
-                    {coatings.map((coating) => {
-                      const active = selectedCoatingIds.includes(coating.id);
-                      return (
-                        <button
-                          key={coating.id}
-                          type="button"
-                          onClick={() => toggleCoating(coating.id)}
-                          className={`flex w-full items-center justify-between gap-4 rounded-[12px] border p-4 text-left cursor-pointer transition-all ${
-                            active
-                              ? 'border-[#14213D] bg-[#14213D]/5 ring-1 ring-[#14213D]'
-                              : 'border-[#E5E7EB] hover:border-[#14213D]/50'
-                          }`}
-                        >
-                          <div>
-                            <p className="text-sm font-semibold text-[#14213D]">
-                              {isTe && coating.name_te ? coating.name_te : coating.name}
-                            </p>
-                            <p className="mt-1 text-xs text-[#4B5563]">
-                              {isTe && coating.description_te
-                                ? coating.description_te
-                                : coating.description}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <p className="text-sm font-bold text-[#14213D]">
-                              {Number(coating.additional_price) > 0
-                                ? `+${formatINR(coating.additional_price)}`
-                                : 'Included'}
-                            </p>
-                            <span className="text-xs font-medium text-[#C9A227]">
-                              {active ? 'Selected' : 'Add'}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 5: CUSTOMER DETAILS */}
-              {step === 5 && (
-                <div className="space-y-5">
-                  <div>
-                    <h2 className="text-xl font-bold text-[#14213D]">5. Customer &amp; Delivery Details</h2>
+                    <h2 className="text-xl font-bold text-[#14213D]">4. Customer &amp; Delivery Details</h2>
                     <p className="mt-1 text-sm text-[#4B5563]">
                       Choose Store Pickup in Sircilla or Home Delivery.
                     </p>
@@ -971,6 +1054,7 @@ export default function LensSelection() {
                         </label>
                         <input
                           type="text"
+                          placeholder="Enter city or village"
                           value={customer.cityVillage}
                           onChange={(e) =>
                             setCustomer((p) => ({ ...p, cityVillage: e.target.value }))
@@ -982,6 +1066,7 @@ export default function LensSelection() {
                         <label className="block text-xs font-semibold text-[#14213D]">District *</label>
                         <input
                           type="text"
+                          placeholder="Enter district"
                           value={customer.district}
                           onChange={(e) =>
                             setCustomer((p) => ({ ...p, district: e.target.value }))
@@ -1029,11 +1114,11 @@ export default function LensSelection() {
                 </div>
               )}
 
-              {/* STEP 6: REVIEW ORDER */}
-              {step === 6 && (
+              {/* STEP 5: REVIEW ORDER */}
+              {step === 5 && (
                 <div className="space-y-6">
                   <div>
-                    <h2 className="text-xl font-bold text-[#14213D]">6. Review Your Order Enquiry</h2>
+                    <h2 className="text-xl font-bold text-[#14213D]">5. Review Your Order Enquiry</h2>
                     <p className="mt-1 text-sm text-[#4B5563]">
                       Verify all selections below before sending your order on WhatsApp. You can go back to edit any section.
                     </p>
@@ -1053,7 +1138,7 @@ export default function LensSelection() {
                         onClick={() => setStep(1)}
                         className="font-semibold text-[#14213D] underline decoration-[#C9A227] cursor-pointer"
                       >
-                        {LENS_USAGES.find((u) => u.id === lensUsage)?.defaultLabel}
+                        {currentUsageMeta?.defaultLabel || currentUsageMeta?.label || lensUsage}
                       </button>
                     </div>
                     <div className="flex justify-between py-2.5">
@@ -1081,22 +1166,10 @@ export default function LensSelection() {
                       </button>
                     </div>
                     <div className="flex justify-between py-2.5">
-                      <span className="text-[#4B5563]">Coatings</span>
-                      <button
-                        type="button"
-                        onClick={() => setStep(4)}
-                        className="font-semibold text-[#14213D] underline decoration-[#C9A227] cursor-pointer"
-                      >
-                        {selectedCoatingsList.length > 0
-                          ? selectedCoatingsList.map((c) => c.name).join(', ')
-                          : 'None'}
-                      </button>
-                    </div>
-                    <div className="flex justify-between py-2.5">
                       <span className="text-[#4B5563]">Customer &amp; Delivery</span>
                       <button
                         type="button"
-                        onClick={() => setStep(5)}
+                        onClick={() => setStep(4)}
                         className="text-right font-semibold text-[#14213D] underline decoration-[#C9A227] cursor-pointer"
                       >
                         {customer.fullName} ({customer.deliveryMethod === 'home_delivery' ? 'Home Delivery' : 'Store Pickup'})
@@ -1110,8 +1183,8 @@ export default function LensSelection() {
                 </div>
               )}
 
-              {/* STEP 7: WHATSAPP ORDER */}
-              {step === 7 && orderResult && (
+              {/* STEP 6: WHATSAPP ORDER */}
+              {step === 6 && orderResult && (
                 <div className="space-y-6 text-center py-4">
                   <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
                     <CheckCircle2 size={32} />
@@ -1168,7 +1241,7 @@ export default function LensSelection() {
               )}
 
               {/* Navigation Buttons */}
-              {step < 7 && (
+              {step < 6 && (
                 <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-5">
                   <Button
                     variant="outline"
@@ -1179,19 +1252,31 @@ export default function LensSelection() {
                   </Button>
 
                   <div className="flex flex-wrap gap-3">
-                    {step >= 4 && step <= 6 && (
+                    {step >= 3 && step <= 5 && (
                       <Button variant="outline" loading={addingToCart} onClick={handleAddToCart}>
                         <ShoppingBag size={16} />
                         Add to Cart
                       </Button>
                     )}
-                    <Button
-                      variant={step === 6 ? 'gold' : 'primary'}
-                      loading={submittingOrder}
-                      onClick={handleNext}
-                    >
-                      {step === 6 ? t('wizard.placeOrderWhatsApp') : t('common.next')}
-                    </Button>
+                    {step === 2 && isHighPower ? (
+                      <a
+                        href={highPowerWhatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-[#C9A227] px-5 text-sm font-semibold text-[#14213D] hover:bg-[#b59020] transition-colors"
+                      >
+                        <MessageCircle size={17} />
+                        For More Details, Continue on WhatsApp
+                      </a>
+                    ) : (
+                      <Button
+                        variant={step === 5 ? 'gold' : 'primary'}
+                        loading={submittingOrder}
+                        onClick={handleNext}
+                      >
+                        {step === 5 ? t('wizard.placeOrderWhatsApp') : t('common.next')}
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1231,21 +1316,42 @@ export default function LensSelection() {
               </div>
               <div className="flex justify-between">
                 <span className="text-[#4B5563]">Lens ({selectedLens?.name || 'Standard'})</span>
-                <span className="font-medium text-[#14213D]">{formatINR(lensPrice)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#4B5563]">Coatings ({selectedCoatingsList.length})</span>
-                <span className="font-medium text-[#14213D]">{formatINR(coatingPrice)}</span>
+                <span className="font-medium text-[#14213D]">
+                  {selectedHasRange ? formatLensPriceLabel(selectedLens) : formatINR(lensPrice)}
+                </span>
               </div>
               <div className="flex justify-between border-t border-[#E5E7EB] pt-3 text-base font-bold text-[#14213D]">
                 <span>Estimated Total</span>
-                <span>{formatINR(estimatedTotal)}</span>
+                <span>
+                  {selectedHasRange
+                    ? `${formatINR(estimatedMinTotal)} – ${formatINR(estimatedMaxTotal)}`
+                    : formatINR(estimatedTotal)}
+                </span>
               </div>
             </div>
 
-            <p className="rounded-[10px] bg-[#F7F8FA] p-3 text-xs text-[#4B5563]">
-              No online payment. Final pricing and availability are confirmed directly by Nandini Opticals on WhatsApp (+91 8142772048).
-            </p>
+            {(selectedLens?.whatsapp_more_details || selectedHasRange) && (
+              <a
+                href={buildWhatsAppLink(
+                  `Hello Nandini Opticals, I need more details for ${selectedLens?.name || 'Progressive'} lens (${formatLensPriceLabel(selectedLens)}) with frame "${product.name}" (SKU: ${product.sku}).`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 rounded-[10px] border border-[#C9A227]/50 bg-[#C9A227]/10 px-3 py-2.5 text-xs font-semibold text-[#14213D] hover:bg-[#C9A227]/20 transition-colors"
+              >
+                <MessageCircle size={15} className="text-[#C9A227]" />
+                More Progressive Lens Details on WhatsApp
+              </a>
+            )}
+
+            <div className="rounded-[10px] bg-[#F7F8FA] p-3 text-xs text-[#4B5563] space-y-1">
+              <p>
+                All bookings are redirected to WhatsApp (+91 8142772048) and our team will contact you soon.
+              </p>
+              <p className="font-medium text-[#14213D]">
+                This is not the final price — our team will get back to you soon.
+              </p>
+            </div>
           </div>
         </aside>
       </div>

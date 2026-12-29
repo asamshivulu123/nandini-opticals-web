@@ -167,7 +167,7 @@ export function CartDrawer() {
                   <span>{formatINR(estimatedTotal)}</span>
                 </div>
                 <p className="text-xs text-[#4B5563]">
-                  No online payment required. Orders are verified manually by Nandini Opticals on WhatsApp.
+                  All bookings are redirected to WhatsApp and our team will contact you soon. This is not the final price — our team will get back to you soon.
                 </p>
                 <div className="grid grid-cols-1 gap-2">
                   <Button variant="gold" onClick={() => goTo('/checkout')} className="w-full">

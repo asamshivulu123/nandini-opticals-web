@@ -6,6 +6,8 @@ import {
   adminCreateProduct,
   adminDeleteCategory,
   adminDeleteHoliday,
+  adminDeleteLensCoating,
+  adminDeleteLensOption,
   adminDeleteProduct,
   adminDeleteProductImage,
   adminGetPrescriptionSignedUrl,
@@ -66,8 +68,10 @@ router.delete('/categories/:id', adminDeleteCategory);
 router.get('/lens-options', adminListLensConfig);
 router.post('/lens-options', adminUpsertLensOption);
 router.patch('/lens-options/:id', adminUpsertLensOption);
+router.delete('/lens-options/:id', adminDeleteLensOption);
 router.post('/lens-coatings', adminUpsertLensCoating);
 router.patch('/lens-coatings/:id', adminUpsertLensCoating);
+router.delete('/lens-coatings/:id', adminDeleteLensCoating);
 
 router.get('/order-enquiries', adminListOrderEnquiries);
 router.patch('/order-enquiries/:id', adminUpdateOrderEnquiry);

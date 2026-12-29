@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { calculateDiscountPercent, formatINR } from '../../../shared/index.js';
 import { Badge } from '../../ui/index.js';
 
-export function ProductCard({ product, isWishlisted = false, onToggleWishlist }) {
+export function ProductCard({ product, isWishlisted = false, onToggleWishlist, priority = false }) {
   const { t, i18n } = useTranslation();
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
@@ -45,7 +45,9 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist })
             <img
               src={currentImg}
               alt={product.name}
-              loading="lazy"
+              loading={priority ? 'eager' : 'lazy'}
+              fetchPriority={priority ? 'high' : 'auto'}
+              decoding="async"
               className="h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-105"
             />
           ) : (

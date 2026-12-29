@@ -13,7 +13,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
 
 export default function Products() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { categories, realtimeTick } = useSite();
   const { isAuthenticated, customerData } = useAuth();
@@ -47,13 +47,59 @@ export default function Products() {
   );
 
   useEffect(() => {
+    let active = true;
+    let raw = [];
     try {
-      const raw = JSON.parse(localStorage.getItem('nandini_recently_viewed') || '[]');
-      setRecentlyViewed(Array.isArray(raw) ? raw : []);
+      const parsed = JSON.parse(localStorage.getItem('nandini_recently_viewed') || '[]');
+      raw = Array.isArray(parsed) ? parsed.filter((item) => item && item.id) : [];
     } catch {
-      setRecentlyViewed([]);
+      raw = [];
     }
-  }, []);
+
+    if (raw.length === 0) {
+      setRecentlyViewed([]);
+      return;
+    }
+
+    const ids = raw.map((item) => item.id).slice(0, 6);
+    api
+      .get('/products/by-ids', {
+        params: {
+          ids: ids.join(','),
+          ...(realtimeTick > 0 ? { _t: realtimeTick } : {}),
+        },
+      })
+      .then((res) => {
+        if (!active) return;
+        const liveItems = res.data?.data || [];
+        const liveById = new Map(liveItems.map((p) => [p.id, p]));
+        const cleaned = raw
+          .filter((item) => liveById.has(item.id))
+          .map((item) => {
+            const live = liveById.get(item.id);
+            return {
+              id: live.id,
+              slug: live.slug,
+              name: live.name,
+              name_te: live.name_te || '',
+              image: live.product_images?.[0]?.image_url || '',
+            };
+          });
+        setRecentlyViewed(cleaned);
+        try {
+          localStorage.setItem('nandini_recently_viewed', JSON.stringify(cleaned));
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch(() => {
+        if (active) setRecentlyViewed(raw);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [realtimeTick]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -72,6 +118,7 @@ export default function Products() {
       if (v !== '' && v !== null && v !== undefined) params.set(k, String(v));
     });
     params.set('limit', '12');
+    if (realtimeTick > 0) params.set('_t', String(realtimeTick));
 
     api
       .get(`/products?${params.toString()}`)
@@ -409,10 +456,11 @@ export default function Products() {
           ) : (
             <>
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                {products.map((product) => (
+                {products.map((product, idx) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    priority={idx < 6}
                     isWishlisted={wishlistIds.has(product.id)}
                     onToggleWishlist={isAuthenticated ? handleToggleWishlist : undefined}
                   />
@@ -440,26 +488,37 @@ export default function Products() {
                 {t('products.recentlyViewed')}
               </h2>
               <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-                {recentlyViewed.slice(0, 4).map((item) => (
-                  <Link
-                    key={item.id}
-                    to={`/products/${item.slug}`}
-                    className="rounded-[12px] border border-[#E5E7EB] bg-white p-3 hover:border-[#14213D] transition-colors"
-                  >
-                    <div className="aspect-[4/3] overflow-hidden rounded-[8px] bg-[#F7F8FA]">
-                      {item.image && (
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className="h-full w-full object-cover object-center"
-                        />
-                      )}
-                    </div>
-                    <p className="mt-2 truncate text-xs font-semibold text-[#14213D]">
-                      {item.name}
-                    </p>
-                  </Link>
-                ))}
+                {recentlyViewed.slice(0, 4).map((item) => {
+                  const displayName =
+                    i18n.language === 'te' && item.name_te ? item.name_te : item.name;
+                  return (
+                    <Link
+                      key={item.id}
+                      to={`/products/${item.slug}`}
+                      className="rounded-[12px] border border-[#E5E7EB] bg-white p-3 hover:border-[#14213D] transition-colors"
+                    >
+                      <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[8px] bg-[#F7F8FA]">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={displayName}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="h-full w-full object-cover object-center"
+                          />
+                        ) : (
+                          <Glasses size={24} className="text-[#C9A227]" />
+                        )}
+                      </div>
+                      <p className="mt-2 truncate text-xs font-semibold text-[#14213D]">
+                        {displayName}
+                      </p>
+                    </Link>
+                  );
+                })}
               </div>
             </section>
           )}

@@ -32,17 +32,41 @@ export function buildWhatsAppLink(message, whatsappDigits = BUSINESS_INFO.whatsa
   return `https://wa.me/${cleanDigits}?text=${encoded}`;
 }
 
+export function isOutOfStandardPowerRange(eye) {
+  if (!eye || typeof eye !== 'object') return false;
+  const hasSph = eye.sph !== '' && eye.sph !== null && eye.sph !== undefined;
+  const hasCyl = eye.cyl !== '' && eye.cyl !== null && eye.cyl !== undefined;
+  const sphVal = hasSph ? Number(eye.sph) : null;
+  const cylVal = hasCyl ? Number(eye.cyl) : null;
+  if (sphVal !== null && !Number.isNaN(sphVal) && (sphVal > 6 || sphVal < -6)) {
+    return true;
+  }
+  if (cylVal !== null && !Number.isNaN(cylVal) && (cylVal > 2 || cylVal < -2)) {
+    return true;
+  }
+  return false;
+}
+
+export function isHighPowerPrescription(rightEye, leftEye) {
+  return isOutOfStandardPowerRange(rightEye) || isOutOfStandardPowerRange(leftEye);
+}
+
 function formatEyeBlock(eyeData, includeValues) {
   if (!includeValues || !eyeData) {
     return ['SPH: Shared privately with store', 'CYL: -', 'AXIS: -', 'ADD: -', 'PD: -'].join('\n');
   }
-  return [
+  const lines = [
     `SPH: ${eyeData.sph ?? '-'}`,
     `CYL: ${eyeData.cyl ?? '-'}`,
     `AXIS: ${eyeData.axis ?? '-'}`,
-    `ADD: ${eyeData.add ?? '-'}`,
-    `PD: ${eyeData.pd ?? '-'}`,
-  ].join('\n');
+  ];
+  if (eyeData.add !== null && eyeData.add !== undefined && eyeData.add !== '') {
+    lines.push(`ADD: ${eyeData.add}`);
+  }
+  if (eyeData.pd !== null && eyeData.pd !== undefined && eyeData.pd !== '') {
+    lines.push(`PD: ${eyeData.pd}`);
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -116,7 +140,9 @@ export function buildWhatsAppOrderMessage(order) {
     'LENS DETAILS',
     '',
     `Usage: ${item.lensUsageLabel || item.lensUsage || '-'}`,
-    `Lens Type: ${item.lensTypeName || 'Standard / Frame Only'}`,
+    `Lens Type: ${item.lensTypeName || 'Standard / Frame Only'}${
+      item.lensPriceRange ? ` (${item.lensPriceRange})` : ''
+    }`,
     `Coatings: ${coatingsList}`,
     '',
     'PRESCRIPTION DETAILS',

@@ -24,8 +24,8 @@ export default function Checkout() {
     deliveryMethod: 'store_pickup',
     houseNumber: '',
     streetLocality: '',
-    cityVillage: 'Sircilla',
-    district: 'Rajanna Sircilla',
+    cityVillage: '',
+    district: '',
     pinCode: '',
     landmark: '',
     additionalInstructions: '',
@@ -143,7 +143,7 @@ export default function Checkout() {
     <PageTransition className="mx-auto max-w-[1100px] px-4 py-10 sm:px-6">
       <h1 className="text-2xl font-bold text-[#14213D]">WhatsApp Order Checkout</h1>
       <p className="mt-1 text-sm text-[#4B5563]">
-        No online payment required. Complete your details to send your order to Nandini Opticals (+91 8142772048).
+        All bookings are redirected to WhatsApp (+91 8142772048) and our team will contact you soon. This is not the final price — our team will get back to you soon.
       </p>
 
       <form onSubmit={handlePlaceOrder} className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -277,6 +277,9 @@ export default function Checkout() {
               <span>Estimated Total</span>
               <span>{formatINR(estimatedTotal)}</span>
             </div>
+            <p className="text-xs text-[#4B5563]">
+              All bookings are redirected to WhatsApp (+91 8142772048) and we will contact you soon. This is not the final price — our team will get back to you soon.
+            </p>
             <Button type="submit" variant="gold" loading={submitting} className="w-full">
               <MessageCircle size={18} />
               Place Order via WhatsApp

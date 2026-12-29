@@ -3,6 +3,7 @@ import {
   getAvailableAppointmentSlots,
   getExploreReelMedia,
   getProductByIdOrSlug,
+  getProductsByIds,
   getSiteSettings,
   listApprovedReviews,
   listCategories,
@@ -15,6 +16,7 @@ import {
 const router = Router();
 
 router.get('/products', listProducts);
+router.get('/products/by-ids', getProductsByIds);
 router.get('/products/:id', getProductByIdOrSlug);
 router.get('/categories', listCategories);
 router.get('/lens-options', listLensOptions);

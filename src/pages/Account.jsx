@@ -30,8 +30,8 @@ export default function Account() {
     label: 'Home',
     houseNumber: '',
     streetLocality: '',
-    cityVillage: 'Sircilla',
-    district: 'Rajanna Sircilla',
+    cityVillage: '',
+    district: '',
     pinCode: '',
     landmark: '',
   });
@@ -81,8 +81,8 @@ export default function Account() {
       label: 'Home',
       houseNumber: '',
       streetLocality: '',
-      cityVillage: 'Sircilla',
-      district: 'Rajanna Sircilla',
+      cityVillage: '',
+      district: '',
       pinCode: '',
       landmark: '',
     });

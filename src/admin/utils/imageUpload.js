@@ -5,8 +5,8 @@ const SUPPORTED_DIRECT_TYPES = new Set([
   'image/webp',
 ]);
 
-const MAX_SAFE_BYTES = 3.5 * 1024 * 1024;
-const MAX_DIMENSION = 1600;
+const MAX_SAFE_BYTES = 180 * 1024;
+const MAX_DIMENSION = 1400;
 
 function loadImageElement(file) {
   return new Promise((resolve, reject) => {
@@ -62,15 +62,25 @@ export async function prepareImageForUpload(file) {
   }
   ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-  const outputType = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
-  const ext = outputType === 'image/webp' ? '.webp' : '.jpg';
+  const outputType = 'image/webp';
+  const ext = '.webp';
   const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
 
-  for (const quality of [0.88, 0.78, 0.65]) {
+  for (const quality of [0.84, 0.74, 0.64]) {
     const blob = await canvasToBlob(canvas, outputType, quality);
-    if (blob && (blob.size <= MAX_SAFE_BYTES || quality === 0.65)) {
+    if (blob && blob.type === outputType && (blob.size <= MAX_SAFE_BYTES || quality === 0.64)) {
       return new File([blob], `${baseName}${ext}`, {
         type: outputType,
+        lastModified: Date.now(),
+      });
+    }
+  }
+
+  for (const quality of [0.84, 0.74, 0.64]) {
+    const blob = await canvasToBlob(canvas, 'image/jpeg', quality);
+    if (blob && (blob.size <= MAX_SAFE_BYTES || quality === 0.64)) {
+      return new File([blob], `${baseName}.jpg`, {
+        type: 'image/jpeg',
         lastModified: Date.now(),
       });
     }

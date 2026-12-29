@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
@@ -9,8 +10,10 @@ import morgan from 'morgan';
 import { isClerkConfigured } from './config/clerk.js';
 import { env } from './config/env.js';
 import { getSupabaseAdmin, isSupabaseConfigured } from './config/supabase.js';
+import { loadSiteSettingsData } from './controllers/publicController.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import apiV1Routes from './routes/index.js';
+import { getCached } from './utils/cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../dist');
@@ -19,6 +22,11 @@ const publicDir = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : nu
 const app = express();
 
 app.set('trust proxy', 1);
+app.use(compression());
+
+if (env.nodeEnv !== 'test' && isSupabaseConfigured()) {
+  loadSiteSettingsData().catch(() => {});
+}
 
 app.use(
   helmet({
@@ -84,6 +92,7 @@ app.get('/health', (req, res) => {
 });
 
 app.get('/runtime-config.js', (req, res) => {
+  const cachedSite = getCached('site-settings:all');
   const publicConfig = {
     apiBaseUrl: '/api/v1',
     supabaseUrl:
@@ -97,6 +106,7 @@ app.get('/runtime-config.js', (req, res) => {
         ? env.clerkPublishableKey
         : '',
     whatsappDigits: env.whatsappDigits || '918142772048',
+    heroImageUrl: cachedSite?.sections?.hero?.content?.heroImageUrl || '',
   };
 
   res.type('application/javascript');
@@ -141,9 +151,21 @@ app.use('/api/v1', apiV1Routes);
 app.use('/api', notFoundHandler);
 
 if (publicDir) {
-  app.use(express.static(publicDir, { index: false }));
+  app.use(
+    express.static(publicDir, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+        }
+      },
+    })
+  );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
     return res.sendFile(path.join(publicDir, 'index.html'));
   });
 }

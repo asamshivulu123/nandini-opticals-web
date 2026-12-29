@@ -27,6 +27,17 @@ import { useSite } from '../context/SiteContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
 
+const HOME_CACHE_KEY = 'nandini_home_cache_v1';
+
+function readHomeCache() {
+  try {
+    const raw = sessionStorage.getItem(HOME_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Home() {
   const { t, i18n } = useTranslation();
   const isTe = i18n.language === 'te';
@@ -35,10 +46,11 @@ export default function Home() {
 
   useDocumentTitle('Home', 'Nandini Opticals in Sircilla, Telangana (Since 2000).');
 
-  const [featuredProducts, setFeaturedProducts] = useState([]);
-  const [newArrivals, setNewArrivals] = useState([]);
-  const [reviews, setReviews] = useState([]);
-  const [loadingProducts, setLoadingProducts] = useState(true);
+  const cachedHome = React.useMemo(() => readHomeCache(), []);
+  const [featuredProducts, setFeaturedProducts] = useState(() => cachedHome?.featuredProducts || []);
+  const [newArrivals, setNewArrivals] = useState(() => cachedHome?.newArrivals || []);
+  const [reviews, setReviews] = useState(() => cachedHome?.reviews || []);
+  const [loadingProducts, setLoadingProducts] = useState(() => !cachedHome);
 
   // Review submission state
   const [reviewName, setReviewName] = useState('');
@@ -56,18 +68,30 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    setLoadingProducts(true);
+    if (!cachedHome) setLoadingProducts(true);
+    const freshParam = realtimeTick > 0 ? `&_t=${realtimeTick}` : '';
 
     Promise.all([
-      api.get('/products?featured=true&limit=10'),
-      api.get('/products?newArrival=true&limit=10'),
-      api.get('/reviews'),
+      api.get(`/products?featured=true&limit=10${freshParam}`),
+      api.get(`/products?newArrival=true&limit=10${freshParam}`),
+      api.get(`/reviews${realtimeTick > 0 ? `?_t=${realtimeTick}` : ''}`),
     ])
       .then(([featRes, newRes, revRes]) => {
         if (!active) return;
-        setFeaturedProducts(featRes.data?.data?.items || []);
-        setNewArrivals(newRes.data?.data?.items || []);
-        setReviews(revRes.data?.data?.reviews || []);
+        const feat = featRes.data?.data?.items || [];
+        const arrivals = newRes.data?.data?.items || [];
+        const revs = revRes.data?.data?.reviews || [];
+        setFeaturedProducts(feat);
+        setNewArrivals(arrivals);
+        setReviews(revs);
+        try {
+          sessionStorage.setItem(
+            HOME_CACHE_KEY,
+            JSON.stringify({ featuredProducts: feat, newArrivals: arrivals, reviews: revs })
+          );
+        } catch {
+          // ignore storage quota errors
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -77,7 +101,7 @@ export default function Home() {
     return () => {
       active = false;
     };
-  }, [realtimeTick]);
+  }, [realtimeTick, cachedHome]);
 
   const heroSection = sections.hero || {};
   const aboutSection = sections.about || {};
@@ -88,6 +112,19 @@ export default function Home() {
   const heroSubtitle =
     (isTe ? heroSection.subtitle_te : heroSection.subtitle) || t('home.heroSubtext');
   const heroImageUrl = heroSection.content?.heroImageUrl;
+
+  useEffect(() => {
+    if (!heroImageUrl || typeof document === 'undefined') return;
+    const existing = document.head.querySelector(`link[rel="preload"][href="${heroImageUrl}"]`);
+    if (!existing) {
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = 'image';
+      link.href = heroImageUrl;
+      link.setAttribute('fetchpriority', 'high');
+      document.head.appendChild(link);
+    }
+  }, [heroImageUrl]);
 
   const displayCategories =
     categories.length > 0
@@ -221,6 +258,9 @@ export default function Home() {
                   <img
                     src={heroImageUrl}
                     alt="Nandini Opticals Eyewear Collection"
+                    loading="eager"
+                    fetchPriority="high"
+                    decoding="async"
                     className="h-full w-full object-cover object-center transition-transform duration-500 hover:scale-[1.02]"
                   />
                 </div>
@@ -285,7 +325,8 @@ export default function Home() {
                   <img
                     src={cat.image_url}
                     alt={cat.name}
-                    loading="lazy"
+                    loading="eager"
+                    decoding="async"
                     className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
@@ -358,9 +399,9 @@ export default function Home() {
                 }}
                 className="pb-10"
               >
-                {featuredProducts.map((product) => (
+                {featuredProducts.map((product, idx) => (
                   <SwiperSlide key={product.id} className="h-auto">
-                    <ProductCard product={product} />
+                    <ProductCard product={product} priority={idx < 4} />
                   </SwiperSlide>
                 ))}
               </Swiper>
@@ -412,9 +453,9 @@ export default function Home() {
               }}
               className="pb-10"
             >
-              {newArrivals.map((product) => (
+              {newArrivals.map((product, idx) => (
                 <SwiperSlide key={product.id} className="h-auto">
-                  <ProductCard product={product} />
+                  <ProductCard product={product} priority={idx < 4} />
                 </SwiperSlide>
               ))}
             </Swiper>
@@ -541,6 +582,7 @@ export default function Home() {
                     src={aboutSection.content.storeImageUrl}
                     alt="Nandini Opticals Store in Sircilla"
                     loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover object-center"
                   />
                 </div>

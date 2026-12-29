@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import {
+  LENS_USAGES,
   buildWhatsAppLink,
   buildWhatsAppOrderMessage,
   calculateDiscountPercent,
   customerDetailsSchema,
+  isHighPowerPrescription,
   manualPrescriptionSchema,
   parseInstagramReelUrl,
 } from '../shared/index.js';
 import app from '../server/app.js';
 import { requireAdmin } from '../server/middleware/auth.js';
 import { importSupabaseCustomerData } from '../server/services/userSyncService.js';
+import { clearAllCache, getCached, invalidateCachePrefix, setCached } from '../server/utils/cache.js';
 
 test('calculateDiscountPercent computes accurate percentage', () => {
   assert.equal(calculateDiscountPercent(2000, 1500), 25);
@@ -158,6 +161,12 @@ test('Express health and auth guard endpoints respond properly', async () => {
     const apiMissingBody = await apiMissingRes.json();
     assert.equal(apiMissingBody.error?.code, 'NOT_FOUND');
 
+    const byIdsRes = await fetch(`http://127.0.0.1:${port}/api/v1/products/by-ids?ids=`);
+    assert.equal(byIdsRes.status, 200);
+    const byIdsBody = await byIdsRes.json();
+    assert.equal(byIdsBody.success, true);
+    assert.deepEqual(byIdsBody.data, []);
+
     const adminRes = await fetch(`http://127.0.0.1:${port}/api/v1/admin/dashboard`);
     assert.ok(adminRes.status === 401 || adminRes.status === 503);
 
@@ -239,4 +248,115 @@ test('importSupabaseCustomerData imports addresses, prescriptions, and published
   assert.equal(imported.prescriptions.length, 1);
   assert.equal(imported.wishlist.length, 1);
   assert.equal(imported.wishlist[0].product_id, 'p-1');
+});
+
+test('in-memory cache sets, invalidates by prefix, and clears cleanly', () => {
+  clearAllCache();
+  setCached('products:list:1', { items: [1] }, 5000);
+  setCached('site-settings:all', { ok: true }, 5000);
+  assert.deepEqual(getCached('products:list:1'), { items: [1] });
+  assert.deepEqual(getCached('site-settings:all'), { ok: true });
+
+  invalidateCachePrefix('products:');
+  assert.equal(getCached('products:list:1'), null);
+  assert.deepEqual(getCached('site-settings:all'), { ok: true });
+
+  clearAllCache();
+  assert.equal(getCached('site-settings:all'), null);
+});
+
+test('LENS_USAGES defaults to distance_vision, progressive_lenses, and zero_power with showAddPd only on progressive', () => {
+  assert.deepEqual(
+    LENS_USAGES.map((u) => u.id),
+    ['distance_vision', 'progressive_lenses', 'zero_power']
+  );
+  const byId = Object.fromEntries(LENS_USAGES.map((u) => [u.id, u]));
+  assert.equal(byId.distance_vision.showAddPd, false);
+  assert.equal(byId.zero_power.showAddPd, false);
+  assert.equal(byId.progressive_lenses.showAddPd, true);
+});
+
+test('buildWhatsAppOrderMessage omits ADD/PD when absent and formats lens price range when provided', () => {
+  const msg = buildWhatsAppOrderMessage({
+    orderReference: 'NO-261229-TEST1',
+    customer: {
+      fullName: 'Kiran Rao',
+      mobileNumber: '9876543210',
+      email: 'kiran@example.com',
+      deliveryMethod: 'store_pickup',
+    },
+    items: [
+      {
+        productName: 'Classic Frame',
+        brandName: 'Nandini Studio',
+        sku: 'NO-201',
+        frameColor: 'Black',
+        unitOriginalPrice: 1500,
+        unitDiscountAmount: 0,
+        lensUsageLabel: 'Distance Vision',
+        lensTypeName: 'BlueCut Lens',
+        coatings: [],
+        prescriptionMethod: 'manual',
+        includePrescriptionInWhatsApp: true,
+        manualPrescription: {
+          rightEye: { sph: -1.5, cyl: 0, axis: null, add: null, pd: null },
+          leftEye: { sph: -1.25, cyl: 0, axis: null, add: null, pd: null },
+        },
+      },
+    ],
+    totals: {
+      frameSubtotal: 1500,
+      lensSubtotal: 0,
+      coatingSubtotal: 0,
+      discountTotal: 0,
+      estimatedTotal: 1500,
+    },
+  });
+
+  assert.match(msg, /SPH: -1\.5/);
+  assert.doesNotMatch(msg, /ADD:/);
+  assert.doesNotMatch(msg, /PD:/);
+
+  const progMsg = buildWhatsAppOrderMessage({
+    orderReference: 'NO-261229-TEST2',
+    customer: {
+      fullName: 'Kiran Rao',
+      mobileNumber: '9876543210',
+      email: 'kiran@example.com',
+      deliveryMethod: 'store_pickup',
+    },
+    items: [
+      {
+        productName: 'Classic Frame',
+        brandName: 'Nandini Studio',
+        sku: 'NO-201',
+        frameColor: 'Black',
+        unitOriginalPrice: 1500,
+        unitDiscountAmount: 0,
+        lensUsageLabel: 'Progressive',
+        lensTypeName: 'BlueCut Progressive',
+        lensPriceRange: '₹2,500 – ₹3,000',
+        coatings: [],
+        prescriptionMethod: 'store_test',
+      },
+    ],
+    totals: {
+      frameSubtotal: 1500,
+      lensSubtotal: 2500,
+      coatingSubtotal: 0,
+      discountTotal: 0,
+      estimatedTotal: 4000,
+    },
+  });
+
+  assert.match(progMsg, /BlueCut Progressive \(₹2,500 – ₹3,000\)/);
+});
+
+test('isHighPowerPrescription detects SPH outside [-6, +6] and CYL outside [-2, +2]', () => {
+  assert.equal(isHighPowerPrescription({ sph: 6, cyl: 2 }, { sph: -6, cyl: -2 }), false);
+  assert.equal(isHighPowerPrescription({ sph: '', cyl: '' }, { sph: -1.5, cyl: -0.5 }), false);
+  assert.equal(isHighPowerPrescription({ sph: 6.25, cyl: 0 }, { sph: 0, cyl: 0 }), true);
+  assert.equal(isHighPowerPrescription({ sph: 0, cyl: 0 }, { sph: -6.25, cyl: 0 }), true);
+  assert.equal(isHighPowerPrescription({ sph: 0, cyl: 2.25 }, { sph: 0, cyl: 0 }), true);
+  assert.equal(isHighPowerPrescription({ sph: 0, cyl: 0 }, { sph: 0, cyl: -2.25 }), true);
 });

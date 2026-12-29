@@ -44,6 +44,38 @@
   <body class="bg-white text-[#4B5563] antialiased">
     <div id="root"></div>
     <script src="/runtime-config.js"></script>
+    <script>
+      (function () {
+        try {
+          var cfg = window.__NANDINI_CONFIG__ || {};
+          if (cfg.supabaseUrl) {
+            var origin = new URL(cfg.supabaseUrl).origin;
+            var preconnect = document.createElement('link');
+            preconnect.rel = 'preconnect';
+            preconnect.href = origin;
+            preconnect.crossOrigin = 'anonymous';
+            document.head.appendChild(preconnect);
+            var dns = document.createElement('link');
+            dns.rel = 'dns-prefetch';
+            dns.href = origin;
+            document.head.appendChild(dns);
+          }
+          var heroUrl = cfg.heroImageUrl || '';
+          if (!heroUrl) {
+            var cached = JSON.parse(localStorage.getItem('nandini_site_cache_v1') || 'null');
+            heroUrl = cached && cached.sections && cached.sections.hero && cached.sections.hero.content && cached.sections.hero.content.heroImageUrl || '';
+          }
+          if (heroUrl) {
+            var preload = document.createElement('link');
+            preload.rel = 'preload';
+            preload.as = 'image';
+            preload.href = heroUrl;
+            preload.setAttribute('fetchpriority', 'high');
+            document.head.appendChild(preload);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

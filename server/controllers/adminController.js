@@ -8,6 +8,7 @@ import {
 } from '../services/storageService.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { invalidateCachePrefix } from '../utils/cache.js';
 
 export const getAdminProfile = asyncHandler(async (req, res) => {
   res.json({
@@ -134,6 +135,8 @@ export const adminCreateProduct = asyncHandler(async (req, res) => {
 
   if (error) throw new AppError(error.message, 400, 'PRODUCT_CREATE_FAILED');
 
+  invalidateCachePrefix('products:');
+
   await logAdminAction({
     adminId: req.user.id,
     action: 'CREATE_PRODUCT',
@@ -200,6 +203,8 @@ export const adminUpdateProduct = asyncHandler(async (req, res) => {
 
   if (error) throw new AppError(error.message, 400, 'PRODUCT_UPDATE_FAILED');
 
+  invalidateCachePrefix('products:');
+
   await logAdminAction({
     adminId: req.user.id,
     action: 'UPDATE_PRODUCT',
@@ -227,6 +232,8 @@ export const adminDeleteProduct = asyncHandler(async (req, res) => {
 
   const { error } = await supabase.from('products').delete().eq('id', id);
   if (error) throw new AppError(error.message, 400, 'PRODUCT_DELETE_FAILED');
+
+  invalidateCachePrefix('products:');
 
   await logAdminAction({
     adminId: req.user.id,
@@ -290,6 +297,8 @@ export const adminUploadProductImages = asyncHandler(async (req, res) => {
     inserted.push(row);
   }
 
+  invalidateCachePrefix('products:');
+
   res.status(201).json({ success: true, data: inserted });
 });
 
@@ -307,6 +316,8 @@ export const adminDeleteProductImage = asyncHandler(async (req, res) => {
     await supabase.storage.from('product-images').remove([img.storage_path]);
   }
   await supabase.from('product_images').delete().eq('id', img.id);
+
+  invalidateCachePrefix('products:');
 
   res.json({ success: true, message: 'Image removed' });
 });
@@ -330,6 +341,7 @@ export const adminSetPrimaryImage = asyncHandler(async (req, res) => {
     .single();
 
   if (error) throw new AppError(error.message, 400, 'IMAGE_UPDATE_FAILED');
+  invalidateCachePrefix('products:');
   res.json({ success: true, data });
 });
 
@@ -360,6 +372,8 @@ export const adminCreateCategory = asyncHandler(async (req, res) => {
     .select('*')
     .single();
   if (error) throw new AppError(error.message, 400, 'CATEGORY_CREATE_FAILED');
+  invalidateCachePrefix('categories:');
+  invalidateCachePrefix('products:');
   res.status(201).json({ success: true, data });
 });
 
@@ -382,6 +396,8 @@ export const adminUpdateCategory = asyncHandler(async (req, res) => {
     .select('*')
     .single();
   if (error) throw new AppError(error.message, 400, 'CATEGORY_UPDATE_FAILED');
+  invalidateCachePrefix('categories:');
+  invalidateCachePrefix('products:');
   res.json({ success: true, data });
 });
 
@@ -389,23 +405,69 @@ export const adminDeleteCategory = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('categories').delete().eq('id', req.params.id);
   if (error) throw new AppError(error.message, 400, 'CATEGORY_DELETE_FAILED');
+  invalidateCachePrefix('categories:');
+  invalidateCachePrefix('products:');
   res.json({ success: true, message: 'Category deleted' });
 });
 
 // Lens Options & Coatings
 export const adminListLensConfig = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
-  const [{ data: lensOptions }, { data: coatings }] = await Promise.all([
+  const [{ data: lensOptions }, { data: coatings }, { data: settingsRows }] = await Promise.all([
     supabase.from('lens_options').select('*').order('sort_order', { ascending: true }),
     supabase.from('lens_coatings').select('*').order('sort_order', { ascending: true }),
+    supabase.from('site_settings').select('key, value').in('key', ['lens_pricing_meta', 'lens_usages']),
   ]);
-  res.json({ success: true, data: { lensOptions: lensOptions || [], coatings: coatings || [] } });
+
+  const settingsMap = {};
+  for (const row of settingsRows || []) {
+    settingsMap[row.key] = row.value;
+  }
+  const pricingMeta = settingsMap.lens_pricing_meta || {};
+
+  const enrichedLenses = (lensOptions || []).map((lens) => {
+    const meta = pricingMeta[lens.id] || pricingMeta[lens.slug] || {};
+    return {
+      ...lens,
+      min_price:
+        meta.minPrice !== undefined && meta.minPrice !== null && meta.minPrice !== ''
+          ? Number(meta.minPrice)
+          : null,
+      max_price:
+        meta.maxPrice !== undefined && meta.maxPrice !== null && meta.maxPrice !== ''
+          ? Number(meta.maxPrice)
+          : null,
+      whatsapp_more_details: Boolean(meta.whatsappMoreDetails),
+    };
+  });
+
+  res.json({
+    success: true,
+    data: {
+      lensOptions: enrichedLenses,
+      coatings: coatings || [],
+      lensUsages: settingsMap.lens_usages?.items || null,
+    },
+  });
 });
 
 export const adminUpsertLensOption = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const { id } = req.params;
-  const { name, nameTe = '', description = '', descriptionTe = '', features = [], compatibleUsages = [], additionalPrice = 0, isActive = true, sortOrder = 0 } = req.body;
+  const {
+    name,
+    nameTe = '',
+    description = '',
+    descriptionTe = '',
+    features = [],
+    compatibleUsages = [],
+    additionalPrice = 0,
+    minPrice,
+    maxPrice,
+    whatsappMoreDetails,
+    isActive = true,
+    sortOrder = 0,
+  } = req.body;
   const payload = {
     name,
     name_te: nameTe,
@@ -425,7 +487,69 @@ export const adminUpsertLensOption = asyncHandler(async (req, res) => {
 
   const { data, error } = await query;
   if (error) throw new AppError(error.message, 400, 'LENS_SAVE_FAILED');
+
+  if (minPrice !== undefined || maxPrice !== undefined || whatsappMoreDetails !== undefined) {
+    const { data: metaRow } = await supabase
+      .from('site_settings')
+      .select('value')
+      .eq('key', 'lens_pricing_meta')
+      .maybeSingle();
+
+    const nextMeta = { ...(metaRow?.value || {}) };
+    const parsedMin = minPrice === '' || minPrice === null || minPrice === undefined ? null : Number(minPrice);
+    const parsedMax = maxPrice === '' || maxPrice === null || maxPrice === undefined ? null : Number(maxPrice);
+
+    if (parsedMin === null && parsedMax === null && !whatsappMoreDetails) {
+      delete nextMeta[data.id];
+      delete nextMeta[data.slug];
+    } else {
+      nextMeta[data.id] = {
+        minPrice: parsedMin,
+        maxPrice: parsedMax,
+        whatsappMoreDetails: Boolean(whatsappMoreDetails),
+      };
+    }
+
+    await supabase
+      .from('site_settings')
+      .upsert({ key: 'lens_pricing_meta', value: nextMeta, updated_by: req.user.id }, { onConflict: 'key' });
+  }
+
+  invalidateCachePrefix('lens-options:');
+  invalidateCachePrefix('site-settings:');
   res.json({ success: true, data });
+});
+
+export const adminDeleteLensOption = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const { error } = await supabase.from('lens_options').delete().eq('id', id);
+  if (error) throw new AppError(error.message, 400, 'LENS_DELETE_FAILED');
+
+  const { data: metaRow } = await supabase
+    .from('site_settings')
+    .select('value')
+    .eq('key', 'lens_pricing_meta')
+    .maybeSingle();
+  if (metaRow?.value && metaRow.value[id]) {
+    const nextMeta = { ...metaRow.value };
+    delete nextMeta[id];
+    await supabase
+      .from('site_settings')
+      .upsert({ key: 'lens_pricing_meta', value: nextMeta, updated_by: req.user.id }, { onConflict: 'key' });
+  }
+
+  invalidateCachePrefix('lens-options:');
+  invalidateCachePrefix('site-settings:');
+  res.json({ success: true, message: 'Lens option deleted' });
+});
+
+export const adminDeleteLensCoating = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('lens_coatings').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'COATING_DELETE_FAILED');
+  invalidateCachePrefix('lens-options:');
+  res.json({ success: true, message: 'Coating deleted' });
 });
 
 export const adminUpsertLensCoating = asyncHandler(async (req, res) => {
@@ -449,6 +573,7 @@ export const adminUpsertLensCoating = asyncHandler(async (req, res) => {
 
   const { data, error } = await query;
   if (error) throw new AppError(error.message, 400, 'COATING_SAVE_FAILED');
+  invalidateCachePrefix('lens-options:');
   res.json({ success: true, data });
 });
 
@@ -719,6 +844,11 @@ export const adminUpdateSiteSettings = asyncHandler(async (req, res) => {
 
   if (error) throw new AppError(error.message, 400, 'SETTINGS_UPDATE_FAILED');
 
+  invalidateCachePrefix('site-settings:');
+  if (key === 'lens_pricing_meta' || key === 'lens_usages') {
+    invalidateCachePrefix('lens-options:');
+  }
+
   await logAdminAction({
     adminId: req.user.id,
     action: 'UPDATE_SITE_SETTINGS',
@@ -750,6 +880,8 @@ export const adminUpdateHomepageSection = asyncHandler(async (req, res) => {
     .single();
 
   if (error) throw new AppError(error.message, 400, 'SECTION_UPDATE_FAILED');
+
+  invalidateCachePrefix('site-settings:');
 
   await logAdminAction({
     adminId: req.user.id,

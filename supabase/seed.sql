@@ -10,68 +10,68 @@ VALUES
   ('Sunglasses', 'సన్ గ్లాసెస్', 'sunglasses', 'UV-protective eyewear tailored for bright outdoor clarity.', 'ఎండలో స్పష్టమైన చూపు మరియు UV రక్షణ కోసం సన్ గ్లాసెస్.', 4, TRUE)
 ON CONFLICT (slug) DO NOTHING;
 
--- Default Lens Options (Prices set to 0 as configurable placeholders for Admin)
+-- Default Lens Options (Admin configurable pricing & ranges)
 INSERT INTO public.lens_options (name, name_te, slug, description, description_te, features, compatible_usages, additional_price, sort_order, is_active)
 VALUES
   (
-    'Standard Single Vision',
-    'స్టాండర్డ్ సింగిల్ విజన్',
-    'standard-single-vision',
-    'Clear everyday optical lenses for distance or reading power.',
-    'దూరం లేదా చదువు కోసం స్పష్టమైన రోజువారీ ఆప్టికల్ లెన్స్.',
-    '["Optical clarity", "Lightweight CR-39 material", "Custom prescription support"]'::jsonb,
-    ARRAY['distance_vision', 'reading_glasses', 'zero_power', 'store_eye_test'],
+    'BlueCut Lens',
+    'బ్లూకట్ లెన్స్',
+    'bluecut-lens',
+    'Filters harmful high-energy blue light from digital screens, laptops, and LED lighting while reducing glare and eye strain.',
+    'డిజిటల్ స్క్రీన్లు మరియు LED లైట్ల నుండి వచ్చే హానికరమైన బ్లూ లైట్‌ను ఫిల్టర్ చేసి కళ్ళ ఒత్తిడిని తగ్గిస్తుంది.',
+    '["Blue light filter", "Anti-glare finish", "Everyday screen comfort"]'::jsonb,
+    ARRAY['distance_vision', 'zero_power'],
     0, 1, TRUE
   ),
   (
-    'Blue Light Filtering',
-    'బ్లూ లైట్ ఫిల్టరింగ్',
-    'blue-light-filtering',
-    'Reduces digital screen glare and filters high-energy blue light.',
-    'డిజిటల్ స్క్రీన్ ఒత్తిడిని తగ్గించి బ్లూ లైట్ నుండి రక్షణ ఇస్తుంది.',
-    '["Digital screen protection", "Anti-glare finish", "Available with or without power"]'::jsonb,
-    ARRAY['distance_vision', 'computer_glasses', 'blue_light_filter', 'zero_power', 'store_eye_test'],
+    'Photochromic BlueCut Lens',
+    'ఫోటోక్రోమిక్ బ్లూకట్ లెన్స్',
+    'photochromic-bluecut-lens',
+    'Light-adaptive lenses that stay clear indoors with blue-light protection and automatically darken into sun protection outdoors.',
+    'ఇంట్లో స్పష్టంగా ఉండి బ్లూ లైట్ రక్షణ ఇస్తూ, ఎండలోకి వెళ్ళినప్పుడు స్వయంచాలకంగా సన్ ప్రొటెక్షన్‌గా మారతాయి.',
+    '["Auto sunlight darkening", "Blue light filter", "100% UV protection"]'::jsonb,
+    ARRAY['distance_vision', 'zero_power'],
     0, 2, TRUE
   ),
   (
-    'Progressive',
-    'ప్రోగ్రెసివ్ లెన్స్',
-    'progressive',
-    'Smooth multi-distance transition without visible bifocal lines.',
-    'దూరం, మధ్యమ మరియు దగ్గరి చూపు కోసం లైన్ లేని మల్టీఫోకల్ లెన్స్.',
-    '["Distance, intermediate & near zones", "No visible line", "Natural visual transition"]'::jsonb,
-    ARRAY['progressive_lenses', 'store_eye_test'],
+    'Photochromic BlueCut Gold Coated Lens',
+    'ఫోటోక్రోమిక్ బ్లూకట్ గోల్డ్ కోటెడ్ లెన్స్',
+    'photochromic-bluecut-gold-coated-lens',
+    'Premium photochromic blue-cut lenses with a specialized gold anti-reflective coating for sharper contrast, scratch resistance, and easy cleaning.',
+    'మెరుగైన స్పష్టత, గీతల నిరోధకత మరియు గోల్డ్ యాంటీ-రిఫ్లెక్టివ్ కోటింగ్‌తో కూడిన ప్రీమియం ఫోటోక్రోమిక్ బ్లూకట్ లెన్స్.',
+    '["Gold anti-reflective coat", "Indoor-to-outdoor tint", "Blue light & UV shield"]'::jsonb,
+    ARRAY['distance_vision', 'zero_power'],
     0, 3, TRUE
   ),
   (
-    'Photochromic',
-    'ఫోటోక్రోమిక్ లెన్స్',
-    'photochromic',
-    'Adapts automatically from clear indoors to tinted outdoors in sunlight.',
-    'ఇంట్లో స్పష్టంగా ఉండి, ఎండలోకి వెళ్ళినప్పుడు స్వయంచాలకంగా సన్ గ్లాస్‌లా మారతాయి.',
-    '["Indoor-to-outdoor tint", "100% UV protection", "All-day convenience"]'::jsonb,
-    ARRAY['distance_vision', 'reading_glasses', 'progressive_lenses', 'zero_power', 'store_eye_test'],
+    'Night Drive Optimax Photochromic BlueCut',
+    'నైట్ డ్రైవ్ ఆప్టిమాక్స్ ఫోటోక్రోమిక్ బ్లూకట్',
+    'night-drive-optimax-photochromic-bluecut',
+    'Engineered to reduce harsh oncoming headlight glare during night driving while blocking digital blue light and tinting automatically in daylight.',
+    'రాత్రి డ్రైవింగ్‌లో ఎదురుగా వచ్చే హెడ్‌లైట్ కాంతిని తగ్గించి, పగటిపూట ఎండలో ఆటోమేటిక్‌గా టింట్ అయ్యే బ్లూకట్ లెన్స్.',
+    '["Night headlight glare cut", "Photochromic sunlight tint", "Blue-cut clarity"]'::jsonb,
+    ARRAY['distance_vision', 'zero_power'],
     0, 4, TRUE
   ),
   (
-    'Anti-Reflective',
-    'యాంటీ-రిఫ్లెక్టివ్ లెన్స్',
-    'anti-reflective',
-    'Minimizes reflections during night driving and bright indoor lighting.',
-    'రాత్రి డ్రైవింగ్ మరియు ప్రకాశవంతమైన లైట్లలో ప్రతిబింబాలను తగ్గిస్తుంది.',
-    '["Reduced night glare", "Crisp contrast", "Easy-to-clean surface"]'::jsonb,
-    ARRAY['distance_vision', 'reading_glasses', 'computer_glasses', 'progressive_lenses', 'store_eye_test'],
-    0, 5, TRUE
+    'BlueCut Progressive',
+    'బ్లూకట్ ప్రోగ్రెసివ్',
+    'bluecut-progressive',
+    'Seamless multifocal lenses for distance, intermediate, and reading vision with zero visible lines and built-in digital blue-light protection.',
+    'దూరం, మధ్యమ మరియు దగ్గరి చూపు కోసం లైన్ లేని మల్టీఫోకల్ మరియు బ్లూ-లైట్ రక్షణతో కూడిన ప్రోగ్రెసివ్ లెన్స్.',
+    '["Distance, intermediate & near", "No visible line", "Blue light protection"]'::jsonb,
+    ARRAY['progressive_lenses'],
+    2500, 5, TRUE
   ),
   (
-    'Thin and Lightweight',
-    'థిన్ మరియు లైట్‌వెయిట్ లెన్స్',
-    'thin-and-lightweight',
-    'High-index lenses designed for higher prescriptions with sleek edges.',
-    'ఎక్కువ పవర్ ఉన్నవారికి సన్నని అంచులతో తేలికపాటి హై-ఇండెక్స్ లెన్స్.',
-    '["High-index slim profile", "Comfortable all-day wear", "Ideal for higher powers"]'::jsonb,
-    ARRAY['distance_vision', 'reading_glasses', 'progressive_lenses', 'store_eye_test'],
-    0, 6, TRUE
+    'Photochromic BlueCut Digital Progressive',
+    'ఫోటోక్రోమిక్ బ్లూకట్ డిజిటల్ ప్రోగ్రెసివ్',
+    'photochromic-bluecut-digital-progressive',
+    'HD digital progressive lenses offering wide, smooth transitions across all viewing zones with blue-light filtering and automatic outdoor darkening.',
+    'అన్ని దూరాలలో స్పష్టమైన చూపు, బ్లూ-లైట్ ఫిల్టర్ మరియు ఎండలో ఆటోమేటిక్ టింట్ ఇచ్చే HD డిజిటల్ ప్రోగ్రెసివ్ లెన్స్.',
+    '["HD digital progressive optics", "Auto sunlight darkening", "Blue light & UV shield"]'::jsonb,
+    ARRAY['progressive_lenses'],
+    2500, 6, TRUE
   )
 ON CONFLICT (slug) DO NOTHING;
 

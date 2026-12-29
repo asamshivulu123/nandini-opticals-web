@@ -1,6 +1,7 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useCallback, useLayoutEffect } from 'react';
+import { AuthenticateWithRedirectCallback, ClerkProvider } from '@clerk/react';
 import { MotionConfig } from 'framer-motion';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { CartDrawer } from './components/cart/CartDrawer.jsx';
 import { FloatingWhatsApp } from './components/layout/FloatingWhatsApp.jsx';
 import { Footer } from './components/layout/Footer.jsx';
@@ -8,8 +9,9 @@ import { Header } from './components/layout/Header.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { CartProvider } from './context/CartContext.jsx';
 import { SiteProvider } from './context/SiteContext.jsx';
+import Home from './pages/Home.jsx';
+import { clerkPublishableKey, isClerkReady } from './services/clerk.js';
 
-const Home = lazy(() => import('./pages/Home.jsx'));
 const Products = lazy(() => import('./pages/Products.jsx'));
 const ProductDetails = lazy(() => import('./pages/ProductDetails.jsx'));
 const LensSelection = lazy(() => import('./pages/LensSelection.jsx'));
@@ -58,6 +60,15 @@ function StorefrontLayout() {
                   <Route path="/checkout" element={<Checkout />} />
                   <Route path="/sign-in/*" element={<SignIn />} />
                   <Route path="/sign-up/*" element={<SignUp />} />
+                  <Route
+                    path="/sso-callback"
+                    element={
+                      <AuthenticateWithRedirectCallback
+                        signInFallbackRedirectUrl="/"
+                        signUpFallbackRedirectUrl="/"
+                      />
+                    }
+                  />
                   <Route path="/forgot-password" element={<ForgotPassword />} />
                   <Route path="/account" element={<Account />} />
                   <Route path="/privacy-policy" element={<PolicyPage type="privacy" />} />
@@ -75,16 +86,54 @@ function StorefrontLayout() {
   );
 }
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname]);
+
+  return null;
+}
+
+function ClerkRouterProvider({ children }) {
+  const navigate = useNavigate();
+  const routerPush = useCallback((to) => navigate(to), [navigate]);
+  const routerReplace = useCallback((to) => navigate(to, { replace: true }), [navigate]);
+
+  if (!isClerkReady) {
+    return children;
+  }
+
+  return (
+    <ClerkProvider
+      publishableKey={clerkPublishableKey}
+      routerPush={routerPush}
+      routerReplace={routerReplace}
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      signInFallbackRedirectUrl="/"
+      signUpFallbackRedirectUrl="/"
+      afterSignOutUrl="/"
+    >
+      {children}
+    </ClerkProvider>
+  );
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
-            <Route path="/admin/*" element={<AdminRoutes />} />
-            <Route path="/*" element={<StorefrontLayout />} />
-          </Routes>
-        </Suspense>
+        <ScrollToTop />
+        <ClerkRouterProvider>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/admin/*" element={<AdminRoutes />} />
+              <Route path="/*" element={<StorefrontLayout />} />
+            </Routes>
+          </Suspense>
+        </ClerkRouterProvider>
       </BrowserRouter>
     </MotionConfig>
   );

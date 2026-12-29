@@ -10,7 +10,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 const FAQS = [
   {
     q: 'How do I place an order on Nandini Opticals?',
-    a: 'Select your preferred frame, customize your lens usage, coatings, and prescription, and click "Place Order via WhatsApp". Your formatted order enquiry opens in WhatsApp (+91 8142772048) for direct confirmation by our store owner.',
+    a: 'Select your preferred frame, customize your lens usage, lens type, and prescription, and click "Place Order via WhatsApp". Your formatted order enquiry opens in WhatsApp (+91 8142772048) and our team will contact you soon.',
   },
   {
     q: 'Do you accept online payments?',

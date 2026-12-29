@@ -72,6 +72,7 @@ export default function ProductDetails() {
                 id: p.id,
                 slug: p.slug,
                 name: p.name,
+                name_te: p.name_te || '',
                 image: p.product_images?.[0]?.image_url || '',
               },
               ...existing.filter((item) => item.id !== p.id),
@@ -80,10 +81,23 @@ export default function ProductDetails() {
           } catch {
             // ignore storage errors
           }
+
+          (p.product_images || []).slice(1).forEach((img) => {
+            if (!img?.image_url) return;
+            const preload = new Image();
+            preload.src = img.image_url;
+          });
         }
       })
       .catch((err) => {
         if (active) setError(err.message);
+        try {
+          const existing = JSON.parse(localStorage.getItem('nandini_recently_viewed') || '[]');
+          const filtered = existing.filter((item) => item.slug !== slug && item.id !== slug);
+          localStorage.setItem('nandini_recently_viewed', JSON.stringify(filtered));
+        } catch {
+          // ignore storage errors
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -224,6 +238,9 @@ export default function ProductDetails() {
                         <img
                           src={img.image_url}
                           alt={img.alt_text || title}
+                          loading="eager"
+                          fetchPriority="high"
+                          decoding="async"
                           className="h-full w-full object-cover object-center"
                         />
                       </div>
@@ -253,6 +270,8 @@ export default function ProductDetails() {
                       <img
                         src={img.image_url}
                         alt={img.alt_text || `${title} angle ${idx + 1}`}
+                        loading="eager"
+                        decoding="async"
                         className="aspect-square w-full object-cover object-center"
                       />
                     </button>
@@ -271,6 +290,9 @@ export default function ProductDetails() {
                     <img
                       src={activeImage}
                       alt={title}
+                      loading="eager"
+                      fetchPriority="high"
+                      decoding="async"
                       className={`h-full w-full object-cover object-center transition-transform duration-300 ${
                         zoomed ? 'scale-125 cursor-zoom-out' : 'hover:scale-105'
                       }`}

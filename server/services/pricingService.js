@@ -1,4 +1,4 @@
-import { LENS_USAGES } from '../../shared/index.js';
+import { LENS_USAGES, formatINR } from '../../shared/index.js';
 import { AppError } from '../utils/AppError.js';
 
 /**
@@ -20,24 +20,39 @@ export async function calculateAndVerifyOrderItems(supabase, requestedItems) {
   const productMap = new Map((products || []).map((p) => [p.id, p]));
 
   let lensMap = new Map();
-  if (lensOptionIds.length > 0) {
-    const { data: lenses, error: lensErr } = await supabase
-      .from('lens_options')
-      .select('id, name, additional_price, compatible_usages, is_active')
-      .in('id', lensOptionIds);
-    if (lensErr) throw new AppError('Failed to verify lens options', 500, 'DB_ERROR');
-    lensMap = new Map((lenses || []).map((l) => [l.id, l]));
+  let lensUsageList = LENS_USAGES;
+  let lensPricingMeta = {};
+
+  const [{ data: settingsRows }, lensesRes, coatingsRes] = await Promise.all([
+    supabase.from('site_settings').select('key, value').in('key', ['lens_usages', 'lens_pricing_meta']),
+    lensOptionIds.length > 0
+      ? supabase
+          .from('lens_options')
+          .select('id, name, slug, additional_price, compatible_usages, is_active')
+          .in('id', lensOptionIds)
+      : Promise.resolve({ data: [], error: null }),
+    coatingIds.length > 0
+      ? supabase
+          .from('lens_coatings')
+          .select('id, name, additional_price, is_active')
+          .in('id', coatingIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (lensesRes.error) throw new AppError('Failed to verify lens options', 500, 'DB_ERROR');
+  if (coatingsRes.error) throw new AppError('Failed to verify lens coatings', 500, 'DB_ERROR');
+
+  for (const row of settingsRows || []) {
+    if (row.key === 'lens_usages' && Array.isArray(row.value?.items) && row.value.items.length > 0) {
+      lensUsageList = row.value.items;
+    }
+    if (row.key === 'lens_pricing_meta' && row.value) {
+      lensPricingMeta = row.value;
+    }
   }
 
-  let coatingMap = new Map();
-  if (coatingIds.length > 0) {
-    const { data: coatings, error: coatErr } = await supabase
-      .from('lens_coatings')
-      .select('id, name, additional_price, is_active')
-      .in('id', coatingIds);
-    if (coatErr) throw new AppError('Failed to verify lens coatings', 500, 'DB_ERROR');
-    coatingMap = new Map((coatings || []).map((c) => [c.id, c]));
-  }
+  lensMap = new Map((lensesRes.data || []).map((l) => [l.id, l]));
+  const coatingMap = new Map((coatingsRes.data || []).map((c) => [c.id, c]));
 
   let frameSubtotal = 0;
   let lensSubtotal = 0;
@@ -57,11 +72,12 @@ export async function calculateAndVerifyOrderItems(supabase, requestedItems) {
       );
     }
 
-    const usageMeta = LENS_USAGES.find((u) => u.id === reqItem.lensUsage);
-    const lensUsageLabel = usageMeta ? usageMeta.defaultLabel : reqItem.lensUsage;
+    const usageMeta = lensUsageList.find((u) => u.id === reqItem.lensUsage) || LENS_USAGES.find((u) => u.id === reqItem.lensUsage);
+    const lensUsageLabel = usageMeta ? usageMeta.defaultLabel || usageMeta.label : reqItem.lensUsage;
 
     let lensOption = null;
     let lensPrice = 0;
+    let lensPriceRange = '';
     if (reqItem.lensOptionId) {
       lensOption = lensMap.get(reqItem.lensOptionId);
       if (!lensOption || !lensOption.is_active) {
@@ -79,6 +95,10 @@ export async function calculateAndVerifyOrderItems(supabase, requestedItems) {
         );
       }
       lensPrice = Number(lensOption.additional_price || 0);
+      const meta = lensPricingMeta[lensOption.id] || lensPricingMeta[lensOption.slug];
+      if (meta && meta.minPrice != null && meta.maxPrice != null && Number(meta.maxPrice) > Number(meta.minPrice)) {
+        lensPriceRange = `${formatINR(meta.minPrice)} – ${formatINR(meta.maxPrice)}`;
+      }
     }
 
     const selectedCoatings = [];
@@ -120,6 +140,7 @@ export async function calculateAndVerifyOrderItems(supabase, requestedItems) {
       lensOptionId: lensOption?.id || null,
       lensTypeName: lensOption?.name || 'Standard / Visit Store',
       lensPrice,
+      lensPriceRange,
       coatings: selectedCoatings,
       coatingsPrice: unitCoatingsPrice,
       prescriptionMethod: reqItem.prescriptionMethod,

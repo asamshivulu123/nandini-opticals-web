@@ -3,8 +3,18 @@ import { getSupabaseAdmin, isSupabaseConfigured } from '../config/supabase.js';
 import { proxyInstagramCdnMedia, resolveInstagramReel } from '../services/instagramService.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { getCached, setCached } from '../utils/cache.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PUBLIC_CACHE_HEADER = 'public, max-age=15, stale-while-revalidate=60';
+
+function setPublicCacheHeader(res, bypass) {
+  if (bypass) {
+    res.setHeader('Cache-Control', 'no-store');
+  } else {
+    res.setHeader('Cache-Control', PUBLIC_CACHE_HEADER);
+  }
+}
 
 function enrichProduct(product) {
   const images = [...(product.product_images || [])].sort((a, b) => {
@@ -51,6 +61,32 @@ export const listProducts = asyncHandler(async (req, res) => {
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(48, Math.max(1, parseInt(limit, 10) || 12));
+  const bypassCache = Boolean(req.query._t);
+  const cacheKey = `products:list:${JSON.stringify({
+    category: category || '',
+    brand: brand || '',
+    shape: shape || '',
+    color: color || '',
+    material: material || '',
+    minPrice: minPrice || '',
+    maxPrice: maxPrice || '',
+    minDiscount: minDiscount || '',
+    inStock: inStock || '',
+    featured: featured || '',
+    newArrival: newArrival || '',
+    search: search || '',
+    sort,
+    page: pageNum,
+    limit: limitNum,
+  })}`;
+
+  if (!bypassCache) {
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setPublicCacheHeader(res, false);
+      return res.json({ success: true, data: cached });
+    }
+  }
 
   let categoryIdFilter = null;
   if (category) {
@@ -148,19 +184,73 @@ export const listProducts = asyncHandler(async (req, res) => {
   const materials = [...new Set((facetRows || []).map((r) => r.frame_material).filter(Boolean))].sort();
   const brands = [...new Set((facetRows || []).map((r) => r.brand_name).filter(Boolean))].sort();
 
+  const payload = {
+    items,
+    pagination: { page: pageNum, limit: limitNum, total, totalPages },
+    facets: { shapes, colors, materials, brands },
+  };
+  setCached(cacheKey, payload, 30000);
+  setPublicCacheHeader(res, bypassCache);
+
   res.json({
     success: true,
-    data: {
-      items,
-      pagination: { page: pageNum, limit: limitNum, total, totalPages },
-      facets: { shapes, colors, materials, brands },
-    },
+    data: payload,
   });
+});
+
+export const getProductsByIds = asyncHandler(async (req, res) => {
+  if (!isSupabaseConfigured()) {
+    return res.json({ success: true, data: [] });
+  }
+
+  const rawIds = String(req.query.ids || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => UUID_REGEX.test(s))
+    .slice(0, 20);
+
+  if (rawIds.length === 0) {
+    return res.json({ success: true, data: [] });
+  }
+
+  const bypassCache = Boolean(req.query._t);
+  const cacheKey = `products:by-ids:${[...rawIds].sort().join(',')}`;
+  if (!bypassCache) {
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setPublicCacheHeader(res, false);
+      return res.json({ success: true, data: cached });
+    }
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('products')
+    .select('id, slug, name, name_te, is_published, product_images(id, image_url, alt_text, sort_order, is_primary)')
+    .in('id', rawIds)
+    .eq('is_published', true);
+
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+
+  const items = (data || []).map(enrichProduct);
+  setCached(cacheKey, items, 30000);
+  setPublicCacheHeader(res, bypassCache);
+  res.json({ success: true, data: items });
 });
 
 export const getProductByIdOrSlug = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const { id } = req.params;
+  const bypassCache = Boolean(req.query._t);
+  const cacheKey = `products:detail:${id}`;
+
+  if (!bypassCache) {
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setPublicCacheHeader(res, false);
+      return res.json({ success: true, data: cached });
+    }
+  }
 
   let query = supabase
     .from('products')
@@ -181,18 +271,31 @@ export const getProductByIdOrSlug = asyncHandler(async (req, res) => {
     .neq('id', product.id)
     .limit(8);
 
+  const payload = {
+    product: enrichProduct(product),
+    relatedProducts: (relatedRaw || []).map(enrichProduct),
+  };
+  setCached(cacheKey, payload, 30000);
+  setPublicCacheHeader(res, bypassCache);
+
   res.json({
     success: true,
-    data: {
-      product: enrichProduct(product),
-      relatedProducts: (relatedRaw || []).map(enrichProduct),
-    },
+    data: payload,
   });
 });
 
 export const listCategories = asyncHandler(async (req, res) => {
   if (!isSupabaseConfigured()) {
     return res.json({ success: true, data: [] });
+  }
+  const bypassCache = Boolean(req.query._t);
+  const cacheKey = 'categories:all';
+  if (!bypassCache) {
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setPublicCacheHeader(res, false);
+      return res.json({ success: true, data: cached });
+    }
   }
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
@@ -202,28 +305,56 @@ export const listCategories = asyncHandler(async (req, res) => {
     .order('sort_order', { ascending: true });
 
   if (error) throw new AppError(error.message, 500, 'DB_ERROR');
-  res.json({ success: true, data: data || [] });
+  const rows = data || [];
+  setCached(cacheKey, rows, 60000);
+  setPublicCacheHeader(res, bypassCache);
+  res.json({ success: true, data: rows });
 });
 
 export const listLensOptions = asyncHandler(async (req, res) => {
   if (!isSupabaseConfigured()) {
     return res.json({ success: true, data: { lensOptions: [], coatings: [] } });
   }
+  const bypassCache = Boolean(req.query._t);
+  const cacheKey = 'lens-options:all';
+  if (!bypassCache) {
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setPublicCacheHeader(res, false);
+      return res.json({ success: true, data: cached });
+    }
+  }
   const supabase = getSupabaseAdmin();
-  const [{ data: lensOptions, error: lErr }, { data: coatings, error: cErr }] = await Promise.all([
-    supabase.from('lens_options').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
-    supabase.from('lens_coatings').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
-  ]);
+  const [{ data: lensOptions, error: lErr }, { data: coatings, error: cErr }, { data: pricingMetaRow }] =
+    await Promise.all([
+      supabase.from('lens_options').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
+      supabase.from('lens_coatings').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
+      supabase.from('site_settings').select('value').eq('key', 'lens_pricing_meta').maybeSingle(),
+    ]);
 
   if (lErr) throw new AppError(lErr.message, 500, 'DB_ERROR');
   if (cErr) throw new AppError(cErr.message, 500, 'DB_ERROR');
 
+  const pricingMeta = pricingMetaRow?.value || {};
+  const enrichedLenses = (lensOptions || []).map((lens) => {
+    const meta = pricingMeta[lens.id] || pricingMeta[lens.slug] || {};
+    return {
+      ...lens,
+      min_price: meta.minPrice !== undefined && meta.minPrice !== null && meta.minPrice !== '' ? Number(meta.minPrice) : null,
+      max_price: meta.maxPrice !== undefined && meta.maxPrice !== null && meta.maxPrice !== '' ? Number(meta.maxPrice) : null,
+      whatsapp_more_details: Boolean(meta.whatsappMoreDetails),
+    };
+  });
+
+  const payload = {
+    lensOptions: enrichedLenses,
+    coatings: coatings || [],
+  };
+  setCached(cacheKey, payload, 60000);
+  setPublicCacheHeader(res, bypassCache);
   res.json({
     success: true,
-    data: {
-      lensOptions: lensOptions || [],
-      coatings: coatings || [],
-    },
+    data: payload,
   });
 });
 
@@ -278,12 +409,14 @@ export const listApprovedReviews = asyncHandler(async (req, res) => {
   });
 });
 
-export const getSiteSettings = asyncHandler(async (req, res) => {
+export async function loadSiteSettingsData({ bypassCache = false } = {}) {
   if (!isSupabaseConfigured()) {
-    return res.json({
-      success: true,
-      data: { settings: {}, sections: {} },
-    });
+    return { settings: {}, sections: {} };
+  }
+  const cacheKey = 'site-settings:all';
+  if (!bypassCache) {
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
   }
   const supabase = getSupabaseAdmin();
   const [{ data: settingsRows, error: sErr }, { data: sectionRows, error: secErr }] = await Promise.all([
@@ -304,9 +437,18 @@ export const getSiteSettings = asyncHandler(async (req, res) => {
     sections[row.section_key] = row;
   }
 
+  const payload = { settings, sections };
+  setCached(cacheKey, payload, 60000);
+  return payload;
+}
+
+export const getSiteSettings = asyncHandler(async (req, res) => {
+  const bypassCache = Boolean(req.query._t);
+  const payload = await loadSiteSettingsData({ bypassCache });
+  setPublicCacheHeader(res, bypassCache);
   res.json({
     success: true,
-    data: { settings, sections },
+    data: payload,
   });
 });
 
