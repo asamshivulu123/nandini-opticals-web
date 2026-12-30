@@ -9,6 +9,7 @@ import {
   verifyRazorpaySignature,
   verifyRazorpayWebhookSignature,
 } from '../services/razorpayService.js';
+import { adjustProductStockBatch } from '../services/reportService.js';
 import {
   createShortLivedPrescriptionUrl,
   uploadPrivatePrescriptionFile,
@@ -225,13 +226,35 @@ export const addCartItem = asyncHandler(async (req, res) => {
     throw new AppError('productId and lensUsage are required', 400, 'VALIDATION_ERROR');
   }
 
+  const desiredQty = Math.min(10, Math.max(1, Number(quantity)));
+  const { data: product, error: prodErr } = await supabase
+    .from('products')
+    .select('id, name, stock_quantity, is_published')
+    .eq('id', productId)
+    .maybeSingle();
+
+  if (prodErr) throw new AppError(prodErr.message, 500, 'DB_ERROR');
+  if (!product || !product.is_published) {
+    throw new AppError('This frame is no longer available.', 400, 'PRODUCT_UNAVAILABLE');
+  }
+  if (product.stock_quantity <= 0) {
+    throw new AppError(`${product.name} is currently out of stock.`, 400, 'OUT_OF_STOCK');
+  }
+  if (desiredQty > product.stock_quantity) {
+    throw new AppError(
+      `Only ${product.stock_quantity} piece(s) of ${product.name} available in stock.`,
+      400,
+      'INSUFFICIENT_STOCK'
+    );
+  }
+
   const cart = await getOrCreateCart(supabase, req.user.id);
   const { data, error } = await supabase
     .from('cart_items')
     .insert({
       cart_id: cart.id,
       product_id: productId,
-      quantity: Math.min(10, Math.max(1, Number(quantity))),
+      quantity: desiredQty,
       lens_usage: lensUsage,
       lens_option_id: lensOptionId || null,
       coating_ids: coatingIds || [],
@@ -253,7 +276,32 @@ export const updateCartItem = asyncHandler(async (req, res) => {
   const { quantity, lensUsage, lensOptionId, coatingIds, prescriptionMethod, prescriptionId, manualPrescription, includePrescriptionInWhatsApp } = req.body;
 
   const updates = {};
-  if (quantity !== undefined) updates.quantity = Math.min(10, Math.max(1, Number(quantity)));
+  if (quantity !== undefined) {
+    const nextQty = Math.min(10, Math.max(1, Number(quantity)));
+    const { data: cartItem } = await supabase
+      .from('cart_items')
+      .select('id, product_id')
+      .eq('id', req.params.id)
+      .eq('cart_id', cart.id)
+      .maybeSingle();
+
+    if (!cartItem) throw new AppError('Cart item not found', 404, 'NOT_FOUND');
+
+    const { data: product } = await supabase
+      .from('products')
+      .select('id, name, stock_quantity')
+      .eq('id', cartItem.product_id)
+      .maybeSingle();
+
+    if (product && nextQty > product.stock_quantity) {
+      throw new AppError(
+        `Only ${product.stock_quantity} piece(s) of ${product.name} available in stock.`,
+        400,
+        'INSUFFICIENT_STOCK'
+      );
+    }
+    updates.quantity = nextQty;
+  }
   if (lensUsage !== undefined) updates.lens_usage = lensUsage;
   if (lensOptionId !== undefined) updates.lens_option_id = lensOptionId;
   if (coatingIds !== undefined) updates.coating_ids = coatingIds;
@@ -376,6 +424,7 @@ async function finalizeConfirmedOrder({
 }) {
   const paidAt = new Date().toISOString();
 
+  // Atomic transition guard: only confirm & decrement stock once even if webhook + verify race
   const { data: updatedOrder, error: updateErr } = await supabase
     .from('order_enquiries')
     .update({
@@ -387,35 +436,28 @@ async function finalizeConfirmedOrder({
       paid_at: paidAt,
     })
     .eq('id', orderRow.id)
+    .neq('payment_status', 'paid')
     .select('*, order_enquiry_items(*)')
-    .single();
+    .maybeSingle();
 
   if (updateErr) {
     throw new AppError(updateErr.message, 500, 'ORDER_CONFIRM_FAILED');
   }
 
-  // Safely decrement frame stock upon confirmed payment
-  const items = updatedOrder.order_enquiry_items || [];
-  for (const item of items) {
-    if (!item.product_id || !item.quantity) continue;
-    try {
-      const { data: prod } = await supabase
-        .from('products')
-        .select('id, stock_quantity')
-        .eq('id', item.product_id)
-        .maybeSingle();
-      if (prod && typeof prod.stock_quantity === 'number') {
-        const nextStock = Math.max(0, prod.stock_quantity - item.quantity);
-        await supabase
-          .from('products')
-          .update({ stock_quantity: nextStock })
-          .eq('id', prod.id);
-      }
-    } catch {
-      // Do not fail payment confirmation on stock counter update
-    }
+  let finalOrder = updatedOrder;
+  if (!finalOrder) {
+    // Already marked paid by a concurrent call — fetch without double-decrementing stock
+    const { data: alreadyPaid, error: fetchErr } = await supabase
+      .from('order_enquiries')
+      .select('*, order_enquiry_items(*)')
+      .eq('id', orderRow.id)
+      .single();
+    if (fetchErr) throw new AppError(fetchErr.message, 500, 'ORDER_FETCH_FAILED');
+    finalOrder = alreadyPaid;
+  } else {
+    await adjustProductStockBatch(supabase, finalOrder.order_enquiry_items || [], -1);
+    invalidateCachePrefix('products:');
   }
-  invalidateCachePrefix('products:');
 
   if (clearCart && orderRow.user_id) {
     const { data: cart } = await supabase
@@ -428,7 +470,7 @@ async function finalizeConfirmedOrder({
     }
   }
 
-  return updatedOrder;
+  return finalOrder;
 }
 
 export const createRazorpayCheckoutOrder = asyncHandler(async (req, res) => {

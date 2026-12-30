@@ -4,6 +4,7 @@ import http from 'node:http';
 import test from 'node:test';
 import {
   LENS_USAGES,
+  buildProductShareWhatsAppMessage,
   buildWhatsAppLink,
   buildWhatsAppOrderMessage,
   calculateDiscountPercent,
@@ -19,6 +20,10 @@ import {
   verifyRazorpaySignature,
   verifyRazorpayWebhookSignature,
 } from '../server/services/razorpayService.js';
+import {
+  adjustProductStockBatch,
+  buildDailySalesReportData,
+} from '../server/services/reportService.js';
 import { importSupabaseCustomerData } from '../server/services/userSyncService.js';
 import { clearAllCache, getCached, invalidateCachePrefix, setCached } from '../server/utils/cache.js';
 
@@ -445,7 +450,153 @@ test('Razorpay payment and customer order endpoints require authentication', asy
 
     const ordersRes = await fetch(`http://127.0.0.1:${port}/api/v1/orders`);
     assert.ok(ordersRes.status === 401 || ordersRes.status === 503);
+
+    const dailyReportRes = await fetch(`http://127.0.0.1:${port}/api/v1/admin/reports/daily`);
+    assert.ok(dailyReportRes.status === 401 || dailyReportRes.status === 503);
+
+    const savedReportsRes = await fetch(`http://127.0.0.1:${port}/api/v1/admin/reports/saved`);
+    assert.ok(savedReportsRes.status === 401 || savedReportsRes.status === 503);
   } finally {
     server.close();
   }
+});
+
+test('buildDailySalesReportData aggregates pieces sold, product sales, remaining stock, and net sales by IST day', () => {
+  const reportDate = '2026-12-30';
+  const productStockMap = new Map([
+    ['prod-1', 8],
+    ['prod-2', 3],
+  ]);
+
+  const paidOrders = [
+    {
+      id: 'ord-1',
+      payment_status: 'paid',
+      status: 'dispatched',
+      payment_method: 'upi',
+      delivery_method: 'store_pickup',
+      frame_subtotal: 2000,
+      lens_subtotal: 500,
+      coating_subtotal: 0,
+      discount_total: 200,
+      estimated_total: 2300,
+      paid_at: '2026-12-30T10:00:00+05:30',
+      order_enquiry_items: [
+        {
+          product_id: 'prod-1',
+          product_name: 'Classic Aviator',
+          brand_name: 'Nandini Studio',
+          sku: 'NO-AV-01',
+          frame_color: 'Gold',
+          quantity: 2,
+          unit_discounted_price: 900,
+          lens_type_name: 'BlueCut Lens',
+          lens_usage: 'distance_vision',
+          lens_price: 250,
+          coatings_price: 0,
+          line_total: 2300,
+        },
+      ],
+    },
+    {
+      id: 'ord-2',
+      payment_status: 'paid',
+      status: 'pending',
+      payment_method: 'card',
+      delivery_method: 'home_delivery',
+      frame_subtotal: 1500,
+      lens_subtotal: 0,
+      coating_subtotal: 0,
+      discount_total: 0,
+      estimated_total: 1500,
+      paid_at: '2026-12-30T21:15:00+05:30',
+      order_enquiry_items: [
+        {
+          product_id: 'prod-2',
+          product_name: 'Tortoise Round',
+          brand_name: 'Nandini Studio',
+          sku: 'NO-RD-02',
+          frame_color: 'Tortoise',
+          quantity: 1,
+          unit_discounted_price: 1500,
+          lens_type_name: 'Zero Power',
+          lens_usage: 'zero_power',
+          lens_price: 0,
+          coatings_price: 0,
+          line_total: 1500,
+        },
+      ],
+    },
+    {
+      id: 'ord-cancelled',
+      payment_status: 'paid',
+      status: 'cancelled',
+      estimated_total: 999,
+      paid_at: '2026-12-30T12:00:00+05:30',
+      order_enquiry_items: [{ product_id: 'prod-1', quantity: 5, line_total: 999 }],
+    },
+    {
+      id: 'ord-other-day',
+      payment_status: 'paid',
+      status: 'dispatched',
+      estimated_total: 1200,
+      paid_at: '2026-12-29T18:00:00+05:30',
+      order_enquiry_items: [{ product_id: 'prod-1', quantity: 1, line_total: 1200 }],
+    },
+  ];
+
+  const report = buildDailySalesReportData({ reportDate, paidOrders, productStockMap });
+  assert.equal(report.totalOrders, 2);
+  assert.equal(report.pendingOrders, 1);
+  assert.equal(report.dispatchedOrders, 1);
+  assert.equal(report.cancelledOrders, 1);
+  assert.equal(report.totalPiecesSold, 3);
+  assert.equal(report.netSales, 3800);
+  assert.equal(report.productBreakdown.length, 2);
+  assert.equal(report.productBreakdown[0].sku, 'NO-AV-01');
+  assert.equal(report.productBreakdown[0].piecesSold, 2);
+  assert.equal(report.productBreakdown[0].remainingStock, 8);
+  assert.equal(report.paymentBreakdown.upi.count, 1);
+  assert.equal(report.paymentBreakdown.card.amount, 1500);
+  assert.equal(report.deliveryBreakdown.store_pickup.count, 1);
+  assert.equal(report.deliveryBreakdown.home_delivery.count, 1);
+});
+
+test('adjustProductStockBatch aggregates quantities per product and decrements stock', async () => {
+  const rpcCalls = [];
+  const mockSupabase = {
+    async rpc(fnName, params) {
+      rpcCalls.push({ fnName, params });
+      return { error: null };
+    },
+  };
+
+  await adjustProductStockBatch(
+    mockSupabase,
+    [
+      { product_id: 'p1', quantity: 2 },
+      { product_id: 'p1', quantity: 1 },
+      { product_id: 'p2', quantity: 3 },
+    ],
+    -1
+  );
+
+  assert.deepEqual(rpcCalls, [
+    { fnName: 'adjust_product_stock', params: { p_product_id: 'p1', p_delta: -3 } },
+    { fnName: 'adjust_product_stock', params: { p_product_id: 'p2', p_delta: -3 } },
+  ]);
+});
+
+test('buildProductShareWhatsAppMessage formats snake_case DB prices accurately', () => {
+  const msg = buildProductShareWhatsAppMessage(
+    {
+      name: 'RAYBAN-FERRARI EDITION',
+      brand_name: 'Ray-Ban',
+      discounted_price: 1100,
+      original_price: 2000,
+    },
+    'http://localhost:5000/products/rayban-ferrari-edition-rb-001'
+  );
+  assert.match(msg, /Price: ₹1,100/);
+  assert.match(msg, /by Ray-Ban/);
 });

@@ -149,8 +149,8 @@ VALUES
   (
     'policies',
     '{
-      "privacyPolicy": "Nandini Opticals respects your privacy. Customer contact details and prescription files are stored securely and used solely to prepare and verify your optical order via WhatsApp and in-store service.",
-      "termsConditions": "All orders submitted through this website are enquiries confirmed manually by Nandini Opticals over WhatsApp (+91 8142772048). Prices, lens compatibility, and stock availability are verified by our store team prior to confirmation."
+      "privacyPolicy": "Nandini Opticals respects your privacy. Customer contact details and prescription files are stored securely and used solely to process your orders, verify payments via Razorpay, and provide optical & in-store service.",
+      "termsConditions": "All orders placed on this website are confirmed upon successful online payment via Razorpay and fulfilled by Nandini Opticals, Sircilla. Stock availability, lens specifications, and delivery details are recorded immediately in your account and our store dashboard."
     }'::jsonb
   )
 ON CONFLICT (key) DO NOTHING;
@@ -183,13 +183,13 @@ VALUES
       "story": "Established in 2000 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably. We combine attentive personal guidance, curated eyewear collections, and careful prescription fitting so every customer receives frames and lenses suited to their daily life.",
       "storyTe": "2000లో తెలంగాణలోని సిరిసిల్లలో స్థాపించబడిన నందిని ఆప్టికల్స్, 25 సంవత్సరాలకు పైగా కుటుంబాలకు స్పష్టమైన మరియు సౌకర్యవంతమైన చూపును అందించడానికి అంకితమై ఉంది.",
       "mission": "To deliver accurate lens fitting, durable eyewear, and honest optical guidance for every generation in Sircilla.",
-      "commitment": "Every frame and prescription is reviewed personally by our store team before confirmation on WhatsApp.",
+      "commitment": "Every frame and prescription is crafted with care, instant stock verification, and dedicated support from our Sircilla store.",
       "storeImageUrl": "",
       "teamImageUrl": "",
       "timeline": [
         {"year": "2000", "title": "Founded in Sircilla", "description": "Nandini Opticals opened its doors to serve local families with dependable optical care."},
         {"year": "2010s", "title": "Expanding Eyewear & Lens Options", "description": "Introduced modern lightweight frames, progressive lenses, and protective coatings."},
-        {"year": "Today", "title": "25+ Years & Digital Ordering", "description": "Continuing our in-store precision with seamless online frame browsing and direct WhatsApp ordering."}
+        {"year": "Today", "title": "25+ Years & Digital Ordering", "description": "Continuing our in-store precision with seamless online frame browsing, custom lens fitting, and secure Razorpay checkout."}
       ]
     }'::jsonb,
     TRUE,

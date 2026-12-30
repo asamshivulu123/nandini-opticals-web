@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BarChart3,
   CalendarCheck,
   ExternalLink,
   FileText,
@@ -23,6 +24,7 @@ import { useAdminAuth } from '../context/AdminAuthContext.jsx';
 
 const NAV_ITEMS = [
   { to: '/admin', label: 'Orders', icon: ShoppingBag, end: true },
+  { to: '/admin/reports', label: 'Daily Reports', icon: BarChart3 },
   { to: '/admin/dashboard', label: 'Store Overview', icon: LayoutDashboard },
   { to: '/admin/products', label: 'Products', icon: Glasses },
   { to: '/admin/categories', label: 'Categories', icon: FolderTree },

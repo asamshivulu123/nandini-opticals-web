@@ -244,6 +244,9 @@ export function Header() {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setSearchOpen(false);
+                  }}
                   placeholder={t('nav.searchPlaceholder')}
                   className="h-11 flex-1 rounded-[12px] border border-[#E5E7EB] bg-white px-4 text-sm text-[#14213D] focus:border-[#14213D] focus:outline-none"
                   autoFocus

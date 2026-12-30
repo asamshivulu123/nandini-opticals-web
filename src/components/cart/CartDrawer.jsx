@@ -18,6 +18,16 @@ export function CartDrawer() {
     updateItemQuantity,
     removeItem,
   } = useCart();
+  const [drawerError, setDrawerError] = React.useState('');
+
+  const handleQtyChange = async (itemId, nextQty) => {
+    setDrawerError('');
+    try {
+      await updateItemQuantity(itemId, nextQty);
+    } catch (err) {
+      setDrawerError(err.message || 'Unable to update quantity.');
+    }
+  };
 
   const goTo = (path) => {
     setIsDrawerOpen(false);
@@ -60,6 +70,11 @@ export function CartDrawer() {
             </div>
 
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+              {drawerError && (
+                <div className="rounded-[10px] border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  {drawerError}
+                </div>
+              )}
               {!isAuthenticated ? (
                 <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-6 text-center space-y-3">
                   <p className="text-sm text-[#4B5563]">
@@ -122,7 +137,7 @@ export function CartDrawer() {
                             <button
                               type="button"
                               onClick={() =>
-                                item.quantity > 1 && updateItemQuantity(item.id, item.quantity - 1)
+                                item.quantity > 1 && handleQtyChange(item.id, item.quantity - 1)
                               }
                               aria-label="Decrease quantity"
                               className="flex h-8 w-8 items-center justify-center text-[#14213D] hover:bg-[#F7F8FA] cursor-pointer"
@@ -134,7 +149,7 @@ export function CartDrawer() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => updateItemQuantity(item.id, item.quantity + 1)}
+                              onClick={() => handleQtyChange(item.id, item.quantity + 1)}
                               aria-label="Increase quantity"
                               className="flex h-8 w-8 items-center justify-center text-[#14213D] hover:bg-[#F7F8FA] cursor-pointer"
                             >

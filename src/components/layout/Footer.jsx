@@ -154,7 +154,7 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 text-xs text-slate-400 sm:flex-row">
+        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 pb-8 sm:pb-6 text-xs text-slate-400 sm:flex-row sm:pr-36">
           <p>
             © {new Date().getFullYear()} Nandini Opticals, Sircilla. Established 2000. All rights
             reserved.

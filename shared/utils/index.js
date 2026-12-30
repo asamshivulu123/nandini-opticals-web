@@ -211,10 +211,17 @@ export function buildContactWhatsAppMessage(contact) {
 }
 
 export function buildProductShareWhatsAppMessage(product, productUrl) {
+  const price =
+    product.discounted_price ??
+    product.discountedPrice ??
+    product.original_price ??
+    product.originalPrice ??
+    0;
+  const brand = product.brand_name || product.brandName;
   return [
     `Check out this frame at Nandini Opticals (Sircilla):`,
-    `${product.name}${product.brandName ? ` by ${product.brandName}` : ''}`,
-    `Price: ${formatINR(product.discountedPrice ?? product.originalPrice)}`,
+    `${product.name}${brand ? ` by ${brand}` : ''}`,
+    `Price: ${formatINR(price)}`,
     productUrl,
   ].join('\n');
 }

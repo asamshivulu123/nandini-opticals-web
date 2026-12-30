@@ -3,6 +3,12 @@ import { getSupabaseAdmin } from '../config/supabase.js';
 import { logAdminAction } from '../services/auditService.js';
 import { resolveInstagramReel } from '../services/instagramService.js';
 import {
+  adjustProductStockBatch,
+  buildDailySalesReportData,
+  getISTDayUtcWindow,
+  toISTDateKey as formatISTDateKey,
+} from '../services/reportService.js';
+import {
   createShortLivedPrescriptionUrl,
   uploadPublicBucketImage,
 } from '../services/storageService.js';
@@ -627,6 +633,16 @@ export const adminUpdateOrderEnquiry = asyncHandler(async (req, res) => {
   const { status, adminNotes, trackingDetails } = req.body;
   const allowedStatuses = new Set(['pending', 'confirmed', 'dispatched', 'cancelled']);
 
+  const { data: existing, error: fetchErr } = await supabase
+    .from('order_enquiries')
+    .select('id, status, payment_status, order_enquiry_items(*)')
+    .eq('id', req.params.id)
+    .eq('payment_status', 'paid')
+    .maybeSingle();
+
+  if (fetchErr) throw new AppError(fetchErr.message, 500, 'DB_ERROR');
+  if (!existing) throw new AppError('Paid order not found', 404, 'ORDER_NOT_FOUND');
+
   const updates = {};
   if (status !== undefined) {
     if (!allowedStatuses.has(status)) {
@@ -651,6 +667,17 @@ export const adminUpdateOrderEnquiry = asyncHandler(async (req, res) => {
     .single();
 
   if (error) throw new AppError(error.message, 400, 'ORDER_UPDATE_FAILED');
+
+  // Keep inventory synced if order is cancelled or uncanceled
+  if (status && status !== existing.status) {
+    if (status === 'cancelled' && existing.status !== 'cancelled') {
+      await adjustProductStockBatch(supabase, existing.order_enquiry_items || [], 1);
+      invalidateCachePrefix('products:');
+    } else if (existing.status === 'cancelled' && status !== 'cancelled') {
+      await adjustProductStockBatch(supabase, existing.order_enquiry_items || [], -1);
+      invalidateCachePrefix('products:');
+    }
+  }
 
   await logAdminAction({
     adminId: req.user.id,
@@ -958,4 +985,135 @@ export const adminListAuditLogs = asyncHandler(async (req, res) => {
     .limit(100);
   if (error) throw new AppError(error.message, 500, 'DB_ERROR');
   res.json({ success: true, data: data || [] });
+});
+
+async function computeReportForDate(supabase, reportDate) {
+  const { startIso, endIso } = getISTDayUtcWindow(reportDate);
+  // Query slightly wider window (-1 day / +1 day UTC) or filter cleanly via buildDailySalesReportData
+  const windowStart = new Date(new Date(startIso).getTime() - 12 * 3600 * 1000).toISOString();
+  const windowEnd = new Date(new Date(endIso).getTime() + 12 * 3600 * 1000).toISOString();
+
+  const [{ data: orders, error: ordersErr }, { data: products, error: prodErr }] = await Promise.all([
+    supabase
+      .from('order_enquiries')
+      .select('*, order_enquiry_items(*)')
+      .eq('payment_status', 'paid')
+      .gte('created_at', windowStart)
+      .lte('created_at', windowEnd)
+      .order('paid_at', { ascending: false, nullsFirst: false }),
+    supabase.from('products').select('id, stock_quantity'),
+  ]);
+
+  if (ordersErr) throw new AppError(ordersErr.message, 500, 'DB_ERROR');
+  if (prodErr) throw new AppError(prodErr.message, 500, 'DB_ERROR');
+
+  const productStockMap = new Map((products || []).map((p) => [p.id, p.stock_quantity]));
+  return buildDailySalesReportData({
+    reportDate,
+    paidOrders: orders || [],
+    productStockMap,
+  });
+}
+
+export const adminGetDailyReport = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+  const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : formatISTDateKey(new Date());
+
+  const [liveReport, savedRes] = await Promise.all([
+    computeReportForDate(supabase, reportDate),
+    supabase
+      .from('daily_sales_reports')
+      .select('*, profiles(full_name, email)')
+      .eq('report_date', reportDate)
+      .maybeSingle(),
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      liveReport,
+      savedSnapshot: savedRes.data || null,
+    },
+  });
+});
+
+export const adminSaveDailyReport = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const rawDate = typeof req.body?.reportDate === 'string' ? req.body.reportDate.trim() : '';
+  const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : formatISTDateKey(new Date());
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
+
+  const liveReport = await computeReportForDate(supabase, reportDate);
+
+  const { data: savedReport, error } = await supabase
+    .from('daily_sales_reports')
+    .upsert(
+      {
+        report_date: reportDate,
+        total_orders: liveReport.totalOrders,
+        pending_orders: liveReport.pendingOrders,
+        dispatched_orders: liveReport.dispatchedOrders,
+        cancelled_orders: liveReport.cancelledOrders,
+        total_pieces_sold: liveReport.totalPiecesSold,
+        gross_frame_sales: liveReport.grossFrameSales,
+        lens_sales: liveReport.lensSales,
+        coating_sales: liveReport.coatingSales,
+        discount_total: liveReport.discountTotal,
+        net_sales: liveReport.netSales,
+        payment_breakdown: liveReport.paymentBreakdown,
+        delivery_breakdown: liveReport.deliveryBreakdown,
+        product_breakdown: liveReport.productBreakdown,
+        lens_breakdown: liveReport.lensBreakdown,
+        notes,
+        saved_by: req.user.id,
+      },
+      { onConflict: 'report_date' }
+    )
+    .select('*, profiles(full_name, email)')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'REPORT_SAVE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'SAVE_DAILY_REPORT',
+    entityType: 'daily_sales_reports',
+    entityId: savedReport.id,
+    details: {
+      report_date: reportDate,
+      total_orders: liveReport.totalOrders,
+      total_pieces_sold: liveReport.totalPiecesSold,
+      net_sales: liveReport.netSales,
+    },
+  });
+
+  res.status(201).json({
+    success: true,
+    data: {
+      savedReport,
+      liveReport,
+    },
+  });
+});
+
+export const adminListSavedDailyReports = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('daily_sales_reports')
+    .select('*, profiles(full_name, email)')
+    .order('report_date', { ascending: false })
+    .limit(90);
+
+  if (error) {
+    if (error.message?.includes('daily_sales_reports')) {
+      return res.json({ success: true, data: [], migrationRequired: true });
+    }
+    throw new AppError(error.message, 500, 'DB_ERROR');
+  }
+  res.json({ success: true, data: data || [], migrationRequired: false });
 });

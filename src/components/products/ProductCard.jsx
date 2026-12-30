@@ -120,8 +120,20 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist, p
           <span className="font-medium uppercase tracking-wider text-[#C9A227]">
             {product.brand_name || 'Nandini Opticals'}
           </span>
-          <span className={inStock ? 'text-emerald-700 font-medium' : 'text-red-600 font-medium'}>
-            {inStock ? t('products.inStock') : t('products.outOfStock')}
+          <span
+            className={
+              !inStock
+                ? 'text-red-600 font-medium'
+                : product.stock_quantity <= 5
+                ? 'text-amber-700 font-medium'
+                : 'text-emerald-700 font-medium'
+            }
+          >
+            {!inStock
+              ? t('products.outOfStock')
+              : product.stock_quantity <= 5
+              ? `Only ${product.stock_quantity} left`
+              : t('products.inStock')}
           </span>
         </div>
 

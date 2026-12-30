@@ -9,6 +9,7 @@ const Products = lazy(() => import('./pages/Products.jsx'));
 const Categories = lazy(() => import('./pages/Categories.jsx'));
 const LensOptions = lazy(() => import('./pages/LensOptions.jsx'));
 const Orders = lazy(() => import('./pages/Orders.jsx'));
+const DailyReports = lazy(() => import('./pages/DailyReports.jsx'));
 const Prescriptions = lazy(() => import('./pages/Prescriptions.jsx'));
 const Reviews = lazy(() => import('./pages/Reviews.jsx'));
 const Appointments = lazy(() => import('./pages/Appointments.jsx'));
@@ -48,6 +49,7 @@ export default function AdminRoutes() {
           >
             <Route index element={<Orders />} />
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="reports" element={<DailyReports />} />
             <Route path="products" element={<Products />} />
             <Route path="categories" element={<Categories />} />
             <Route path="lens-options" element={<LensOptions />} />

@@ -175,7 +175,7 @@ export default function Reviews() {
             <h2 className="text-xl font-bold">Write a Review</h2>
           </div>
           <p className="mt-1 text-sm text-[#4B5563]">
-            Verified customer badges are enabled by our store owner after an in-store or WhatsApp purchase. All reviews remain pending until approved.
+            Verified customer badges are enabled by our store owner after an in-store or online purchase. All reviews remain pending until approved.
           </p>
 
           {!isAuthenticated ? (

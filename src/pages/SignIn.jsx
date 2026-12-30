@@ -45,7 +45,7 @@ export default function SignIn() {
         </div>
         <h1 className="mt-4 text-2xl font-bold text-[#14213D]">Welcome Back</h1>
         <p className="mt-1 text-sm text-[#4B5563]">
-          Sign in with Clerk to customize lenses, load your Supabase profile, and order on WhatsApp.
+          Sign in to customize lenses, save your prescription profile, and order online securely.
         </p>
       </div>
 

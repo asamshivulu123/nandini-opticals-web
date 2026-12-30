@@ -7,6 +7,7 @@ import {
   Ruler,
   Share2,
   ShieldCheck,
+  ShoppingBag,
   Store,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +27,7 @@ import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { ProductCard } from '../components/products/ProductCard.jsx';
 import { SizeAndFaceGuideModal } from '../components/products/SizeAndFaceGuideModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useCart } from '../context/CartContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
 
@@ -33,12 +35,15 @@ export default function ProductDetails() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, customerData, refreshProfile } = useAuth();
+  const { addItem } = useCart();
 
   const [product, setProduct] = useState(null);
   const [related, setRelated] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [cartError, setCartError] = useState('');
+  const [addingToCart, setAddingToCart] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [zoomed, setZoomed] = useState(false);
   const [openAccordion, setOpenAccordion] = useState('description');
@@ -108,6 +113,12 @@ export default function ProductDetails() {
     };
   }, [slug]);
 
+  useEffect(() => {
+    if (product?.id && Array.isArray(customerData?.wishlist)) {
+      setWishlisted(customerData.wishlist.some((w) => w.product_id === product.id));
+    }
+  }, [product?.id, customerData?.wishlist]);
+
   const handleSelectLenses = () => {
     const target = `/lens-selection/${product.slug}`;
     if (!isAuthenticated) {
@@ -115,6 +126,29 @@ export default function ProductDetails() {
       return;
     }
     navigate(target);
+  };
+
+  const handleQuickAddFrame = async () => {
+    setCartError('');
+    if (!isAuthenticated) {
+      navigate('/sign-in', { state: { from: `/products/${slug}` } });
+      return;
+    }
+    setAddingToCart(true);
+    try {
+      await addItem({
+        productId: product.id,
+        quantity: 1,
+        lensUsage: 'zero_power',
+        lensOptionId: null,
+        coatingIds: [],
+        prescriptionMethod: 'store_test',
+      });
+    } catch (err) {
+      setCartError(err.message || 'Unable to add frame to cart.');
+    } finally {
+      setAddingToCart(false);
+    }
   };
 
   const handleWishlist = async () => {
@@ -125,6 +159,7 @@ export default function ProductDetails() {
     try {
       const res = await api.post('/wishlist/toggle', { productId: product.id });
       setWishlisted(Boolean(res.data?.data?.saved));
+      refreshProfile().catch(() => {});
     } catch {
       // ignore
     }
@@ -365,19 +400,35 @@ export default function ProductDetails() {
 
             {/* Actions */}
             <div className="space-y-3">
-              <Button
-                size="lg"
-                disabled={!inStock}
-                onClick={handleSelectLenses}
-                className="w-full"
-              >
-                {inStock ? t('products.selectLenses') : t('products.outOfStock')}
-              </Button>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Button
+                  size="lg"
+                  disabled={!inStock}
+                  onClick={handleSelectLenses}
+                  className="w-full"
+                >
+                  {inStock ? t('products.selectLenses') : t('products.outOfStock')}
+                </Button>
+                <Button
+                  size="lg"
+                  variant="gold"
+                  disabled={!inStock}
+                  loading={addingToCart}
+                  onClick={handleQuickAddFrame}
+                  className="w-full"
+                >
+                  <ShoppingBag size={17} />
+                  {inStock ? 'Add Frame to Cart' : t('products.outOfStock')}
+                </Button>
+              </div>
+              {cartError && (
+                <p className="rounded-[10px] bg-red-50 px-3 py-2 text-xs text-red-700">{cartError}</p>
+              )}
 
               <div className="grid grid-cols-3 gap-2">
                 <Button variant="outline" size="sm" onClick={handleWishlist}>
                   <Heart size={15} className={wishlisted ? 'fill-[#C9A227] text-[#C9A227]' : ''} />
-                  Save
+                  {wishlisted ? 'Saved' : 'Save'}
                 </Button>
                 <a
                   href={shareUrl}

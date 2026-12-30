@@ -12,8 +12,18 @@ export default function Cart() {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const { items, estimatedTotal, updateItemQuantity, removeItem } = useCart();
+  const [cartError, setCartError] = React.useState('');
 
   useDocumentTitle('Shopping Cart');
+
+  const handleQtyChange = async (itemId, nextQty) => {
+    setCartError('');
+    try {
+      await updateItemQuantity(itemId, nextQty);
+    } catch (err) {
+      setCartError(err.message || 'Unable to update quantity.');
+    }
+  };
 
   if (!isAuthenticated) {
     return (
@@ -35,6 +45,12 @@ export default function Cart() {
   return (
     <PageTransition className="mx-auto max-w-[1200px] px-4 py-10 sm:px-6 lg:px-8">
       <h1 className="text-2xl font-bold text-[#14213D] sm:text-3xl">Your Optical Cart</h1>
+
+      {cartError && (
+        <div className="mt-4 rounded-[10px] border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          {cartError}
+        </div>
+      )}
 
       {items.length === 0 ? (
         <div className="mt-8">
@@ -87,8 +103,9 @@ export default function Cart() {
                     <div className="inline-flex items-center rounded-[10px] border border-[#E5E7EB]">
                       <button
                         type="button"
+                        aria-label="Decrease quantity"
                         onClick={() =>
-                          item.quantity > 1 && updateItemQuantity(item.id, item.quantity - 1)
+                          item.quantity > 1 && handleQtyChange(item.id, item.quantity - 1)
                         }
                         className="flex h-10 w-10 items-center justify-center cursor-pointer"
                       >
@@ -97,7 +114,8 @@ export default function Cart() {
                       <span className="px-3 text-sm font-semibold">{item.quantity}</span>
                       <button
                         type="button"
-                        onClick={() => updateItemQuantity(item.id, item.quantity + 1)}
+                        aria-label="Increase quantity"
+                        onClick={() => handleQtyChange(item.id, item.quantity + 1)}
                         className="flex h-10 w-10 items-center justify-center cursor-pointer"
                       >
                         <Plus size={14} />

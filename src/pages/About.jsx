@@ -10,11 +10,11 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 const FAQS = [
   {
     q: 'How do I place an order on Nandini Opticals?',
-    a: 'Select your preferred frame, customize your lens usage, lens type, and prescription, and click "Place Order via WhatsApp". Your formatted order enquiry opens in WhatsApp (+91 8142772048) and our team will contact you soon.',
+    a: 'Select your preferred frame, customize your lens usage, lens type, and prescription (or add a frame directly to your cart), enter your delivery details, and pay securely online via Razorpay (UPI, Cards, Netbanking) for instant confirmation.',
   },
   {
     q: 'Do you accept online payments?',
-    a: 'No. Every order is personally reviewed and confirmed by our store team on WhatsApp first so lens compatibility, power accuracy, and stock are verified before payment or pickup.',
+    a: 'Yes! We support real-time online payments through Razorpay (UPI, Debit/Credit Cards, Netbanking, and Wallets). Your order and payment status are confirmed immediately upon payment.',
   },
   {
     q: 'What if I do not know my eye prescription?',
@@ -37,7 +37,24 @@ export default function About() {
   const about = sections.about || {};
   const content = about.content || {};
   const biz = settings.business || {};
-  const timeline = Array.isArray(content.timeline) ? content.timeline : [];
+  const rawTimeline = Array.isArray(content.timeline) ? content.timeline : [];
+  const timeline = rawTimeline.map((step) => {
+    if (
+      typeof step.description === 'string' &&
+      step.description.includes('direct WhatsApp ordering')
+    ) {
+      return {
+        ...step,
+        description:
+          'Continuing our in-store precision with seamless online frame browsing, custom lens fitting, and secure Razorpay checkout.',
+      };
+    }
+    return step;
+  });
+  const commitmentText =
+    content.commitment && !content.commitment.includes('before confirmation on WhatsApp')
+      ? content.commitment
+      : 'Every frame and prescription is crafted with care, instant stock verification, and dedicated support from our Sircilla store.';
 
   return (
     <PageTransition>
@@ -75,10 +92,7 @@ export default function About() {
               <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-5">
                 <ShieldCheck size={20} className="text-[#C9A227]" />
                 <h3 className="mt-2.5 text-sm font-semibold text-[#14213D]">Our Commitment</h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">
-                  {content.commitment ||
-                    'Every frame and prescription is reviewed personally by our store team before confirmation on WhatsApp.'}
-                </p>
+                <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">{commitmentText}</p>
               </div>
             </div>
           </div>
@@ -94,10 +108,10 @@ export default function About() {
                   />
                 </div>
               ) : (
-                <div className="flex aspect-[4/3] flex-col items-center justify-center p-6 text-center">
-                  <Award size={30} className="text-[#C9A227]" />
-                  <p className="mt-2 text-xs font-semibold text-[#14213D]">Our Store</p>
-                  <p className="mt-1 text-[11px] text-[#4B5563]">Upload store photo in Admin</p>
+                <div className="flex aspect-[4/3] flex-col items-center justify-center bg-[#14213D] p-6 text-center text-white">
+                  <Award size={32} className="text-[#C9A227]" />
+                  <p className="mt-2 text-sm font-semibold">Nandini Opticals · Sircilla</p>
+                  <p className="mt-1 text-xs text-slate-300">Trusted Eyewear Store Since 2000</p>
                 </div>
               )}
             </div>
@@ -113,8 +127,10 @@ export default function About() {
               ) : (
                 <div className="flex aspect-[4/3] flex-col items-center justify-center p-6 text-center">
                   <Users size={30} className="text-[#C9A227]" />
-                  <p className="mt-2 text-xs font-semibold text-[#14213D]">Our Team</p>
-                  <p className="mt-1 text-[11px] text-[#4B5563]">Upload team photo in Admin</p>
+                  <p className="mt-2 text-sm font-semibold text-[#14213D]">Dedicated Optical Care</p>
+                  <p className="mt-1 text-xs text-[#4B5563]">
+                    Personalized frame fitting &amp; lens guidance in Sircilla
+                  </p>
                 </div>
               )}
             </div>

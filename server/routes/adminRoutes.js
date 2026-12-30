@@ -10,6 +10,7 @@ import {
   adminDeleteLensOption,
   adminDeleteProduct,
   adminDeleteProductImage,
+  adminGetDailyReport,
   adminGetPrescriptionSignedUrl,
   adminListAppointments,
   adminListAuditLogs,
@@ -21,8 +22,10 @@ import {
   adminListPrescriptions,
   adminListProducts,
   adminListReviews,
+  adminListSavedDailyReports,
   adminModerateReview,
   adminResolveExploreReel,
+  adminSaveDailyReport,
   adminSetPrimaryImage,
   adminToggleReviewEligibility,
   adminUpdateAppointment,
@@ -75,6 +78,10 @@ router.delete('/lens-coatings/:id', adminDeleteLensCoating);
 
 router.get('/order-enquiries', adminListOrderEnquiries);
 router.patch('/order-enquiries/:id', adminUpdateOrderEnquiry);
+
+router.get('/reports/daily', adminGetDailyReport);
+router.post('/reports/daily/save', adminSaveDailyReport);
+router.get('/reports/saved', adminListSavedDailyReports);
 
 router.get('/prescriptions', adminListPrescriptions);
 router.get('/prescriptions/:id/signed-url', adminGetPrescriptionSignedUrl);

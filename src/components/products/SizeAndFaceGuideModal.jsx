@@ -1,16 +1,34 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Ruler, Sparkles, X } from 'lucide-react';
 
 export function SizeAndFaceGuideModal({ open, onClose }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14213D]/50 p-4 backdrop-blur-xs">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[12px] border border-[#E5E7EB] bg-white p-6 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#14213D]/50 p-4 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="size-guide-title"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[12px] border border-[#E5E7EB] bg-white p-6 shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4">
           <div className="flex items-center gap-2">
             <Ruler size={20} className="text-[#C9A227]" />
-            <h2 className="text-lg font-semibold text-[#14213D]">
+            <h2 id="size-guide-title" className="text-lg font-semibold text-[#14213D]">
               Frame Size &amp; Face Shape Guide
             </h2>
           </div>

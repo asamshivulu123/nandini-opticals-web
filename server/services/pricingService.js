@@ -59,17 +59,33 @@ export async function calculateAndVerifyOrderItems(supabase, requestedItems) {
   let coatingSubtotal = 0;
   let discountTotal = 0;
 
-  const verifiedItems = requestedItems.map((reqItem) => {
-    const product = productMap.get(reqItem.productId);
+  const requestedQtyByProduct = new Map();
+  for (const reqItem of requestedItems) {
+    const qty = Number(reqItem.quantity || 1);
+    requestedQtyByProduct.set(
+      reqItem.productId,
+      (requestedQtyByProduct.get(reqItem.productId) || 0) + qty
+    );
+  }
+
+  for (const [productId, totalQty] of requestedQtyByProduct.entries()) {
+    const product = productMap.get(productId);
     if (!product || !product.is_published) {
       throw new AppError('One or more selected frames are no longer available.', 400, 'PRODUCT_UNAVAILABLE');
     }
-    if (product.stock_quantity < reqItem.quantity) {
+    if (product.stock_quantity < totalQty) {
       throw new AppError(
         `Insufficient stock for ${product.name}. Available: ${product.stock_quantity}.`,
         400,
         'OUT_OF_STOCK'
       );
+    }
+  }
+
+  const verifiedItems = requestedItems.map((reqItem) => {
+    const product = productMap.get(reqItem.productId);
+    if (!product || !product.is_published) {
+      throw new AppError('One or more selected frames are no longer available.', 400, 'PRODUCT_UNAVAILABLE');
     }
 
     const usageMeta = lensUsageList.find((u) => u.id === reqItem.lensUsage) || LENS_USAGES.find((u) => u.id === reqItem.lensUsage);
