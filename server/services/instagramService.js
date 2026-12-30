@@ -29,6 +29,24 @@ function decodeHtmlEntities(raw) {
     .trim();
 }
 
+function isPublicInstagramPageHost(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    const h = u.hostname.toLowerCase();
+    return (
+      u.protocol === 'https:' &&
+      (h === 'instagram.com' ||
+        h === 'www.instagram.com' ||
+        h === 'm.instagram.com' ||
+        h === 'l.instagram.com' ||
+        h === 'instagr.am' ||
+        h === 'www.instagr.am')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isAllowedInstagramCdnHost(urlStr) {
   try {
     const u = new URL(urlStr);
@@ -46,16 +64,41 @@ function isAllowedInstagramCdnHost(urlStr) {
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
-  return fetch(url, {
-    ...options,
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      'User-Agent': USER_AGENT,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-      ...(options.headers || {}),
-    },
-  });
+  let currentUrl = url;
+  const maxRedirects = 5;
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (!isPublicInstagramPageHost(currentUrl) && !isAllowedInstagramCdnHost(currentUrl)) {
+      throw new AppError('Disallowed external URL target', 400, 'INVALID_EXTERNAL_URL');
+    }
+
+    const resp = await fetch(currentUrl, {
+      ...options,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        ...(options.headers || {}),
+      },
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      if (!location) return resp;
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (!isPublicInstagramPageHost(nextUrl) && !isAllowedInstagramCdnHost(nextUrl)) {
+        throw new AppError('Redirect target not allowed', 400, 'INVALID_REDIRECT_TARGET');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    return resp;
+  }
+
+  throw new AppError('Too many redirects from Instagram', 502, 'TOO_MANY_REDIRECTS');
 }
 
 function extractMetadataFromHtml(html) {
@@ -221,10 +264,26 @@ export async function proxyInstagramCdnMedia(targetUrl, req, res, expectedType =
     headers.Range = req.headers.range;
   }
 
-  const upstream = await fetch(targetUrl, {
+  let upstream = await fetch(targetUrl, {
     headers,
+    redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   });
+
+  if (upstream.status >= 300 && upstream.status < 400) {
+    const loc = upstream.headers.get('location');
+    if (loc) {
+      const nextUrl = new URL(loc, targetUrl).toString();
+      if (!isAllowedInstagramCdnHost(nextUrl)) {
+        throw new AppError('Disallowed media redirect', 400, 'INVALID_MEDIA_REDIRECT');
+      }
+      upstream = await fetch(nextUrl, {
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+      });
+    }
+  }
 
   if (!upstream.ok && upstream.status !== 206) {
     throw new AppError('Unable to fetch Instagram media', 404, 'MEDIA_NOT_FOUND');

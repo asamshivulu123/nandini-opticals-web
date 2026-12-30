@@ -16,6 +16,7 @@ import {
 } from '../shared/index.js';
 import app from '../server/app.js';
 import { requireAdmin } from '../server/middleware/auth.js';
+import { hasValidFileMagicBytes } from '../server/middleware/upload.js';
 import {
   verifyRazorpaySignature,
   verifyRazorpayWebhookSignature,
@@ -599,4 +600,41 @@ test('buildProductShareWhatsAppMessage formats snake_case DB prices accurately',
   );
   assert.match(msg, /Price: ₹1,100/);
   assert.match(msg, /by Ray-Ban/);
+});
+
+test('hasValidFileMagicBytes rejects spoofed file content and accepts valid signatures', () => {
+  const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  const validJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]);
+  const validPdf = Buffer.from('%PDF-1.7\n');
+  const spoofedHtml = Buffer.from('<script>alert(1)</script>');
+
+  assert.equal(hasValidFileMagicBytes(validPng, 'image/png'), true);
+  assert.equal(hasValidFileMagicBytes(validJpg, 'image/jpeg'), true);
+  assert.equal(hasValidFileMagicBytes(validPdf, 'application/pdf'), true);
+  assert.equal(hasValidFileMagicBytes(spoofedHtml, 'image/png'), false);
+  assert.equal(hasValidFileMagicBytes(spoofedHtml, 'application/pdf'), false);
+});
+
+test('parseInstagramReelUrl blocks non-HTTPS l.instagram.com redirects and third-party mirror hosts', () => {
+  const ssrfAttempt = parseInstagramReelUrl('https://l.instagram.com/?u=http://169.254.169.254/latest');
+  assert.equal(ssrfAttempt.isValid, false);
+
+  const mirrorHost = parseInstagramReelUrl('https://ddinstagram.com/reel/CxYz123AbC/');
+  assert.equal(mirrorHost.isValid, false);
+});
+
+test('Express sets security headers including CSP and Permissions-Policy', async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(res.status, 200);
+    assert.ok(res.headers.get('content-security-policy')?.includes("object-src 'none'"));
+    assert.equal(res.headers.get('x-powered-by'), null);
+    assert.ok(res.headers.get('permissions-policy')?.includes('microphone=()'));
+  } finally {
+    server.close();
+  }
 });

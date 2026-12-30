@@ -268,15 +268,9 @@ export function parseInstagramReelUrl(rawInput) {
       host = parsed.hostname.replace(/^(?:www\.|m\.)/i, '').toLowerCase();
     }
 
-    const allowedHosts = new Set([
-      'instagram.com',
-      'instagr.am',
-      'ddinstagram.com',
-      'kkinstagram.com',
-      'vxinstagram.com',
-    ]);
+    const allowedHosts = new Set(['instagram.com', 'instagr.am']);
 
-    if (!allowedHosts.has(host)) {
+    if (parsed.protocol !== 'https:' || !allowedHosts.has(host)) {
       return {
         isValid: false,
         isShareLink: false,

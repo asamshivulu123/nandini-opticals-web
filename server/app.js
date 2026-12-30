@@ -21,6 +21,7 @@ const publicDir = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : nu
 
 const app = express();
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(compression());
 
@@ -30,10 +31,55 @@ if (env.nodeEnv !== 'test' && isSupabaseConfigured()) {
 
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'self'"],
+        formAction: ["'self'", 'https://api.razorpay.com'],
+        scriptSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'https://checkout.razorpay.com',
+          'https://*.clerk.accounts.dev',
+          'https://*.clerk.com',
+        ],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'blob:', 'https:'],
+        workerSrc: ["'self'", 'blob:'],
+        connectSrc: [
+          "'self'",
+          'https://*.supabase.co',
+          'wss://*.supabase.co',
+          'https://*.clerk.accounts.dev',
+          'https://*.clerk.com',
+          'https://api.razorpay.com',
+          'https://lumberjack.razorpay.com',
+        ],
+        frameSrc: [
+          "'self'",
+          'https://api.razorpay.com',
+          'https://checkout.razorpay.com',
+          'https://www.instagram.com',
+          'https://www.google.com',
+          'https://maps.google.com',
+          'https://*.clerk.accounts.dev',
+          'https://*.clerk.com',
+        ],
+      },
+    },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   })
 );
+
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  next();
+});
 
 app.use(
   cors((req, callback) => {
@@ -87,7 +133,24 @@ const apiLimiter = rateLimit({
   },
 });
 
+const sensitiveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many requests on this action. Please wait a moment.' },
+  },
+});
+
 app.use('/api/v1', apiLimiter);
+app.use('/api/v1/payments', sensitiveLimiter);
+app.use('/api/v1/prescriptions', sensitiveLimiter);
+app.use('/api/v1/appointments', sensitiveLimiter);
+app.use('/api/v1/contact', sensitiveLimiter);
+app.use('/api/v1/reviews', sensitiveLimiter);
+app.use('/api/v1/explore-reels', sensitiveLimiter);
 
 app.get('/health', (req, res) => {
   res.json({

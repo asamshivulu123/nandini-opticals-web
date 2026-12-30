@@ -217,12 +217,36 @@ export const adminUpdateProduct = asyncHandler(async (req, res) => {
     }
   }
 
+  if (updates.stock_quantity !== undefined && Number(updates.stock_quantity) < 0) {
+    throw new AppError('Stock quantity cannot be negative.', 400, 'INVALID_STOCK');
+  }
   if (
-    updates.original_price !== undefined &&
-    updates.discounted_price !== undefined &&
-    Number(updates.discounted_price) > Number(updates.original_price)
+    (updates.original_price !== undefined && Number(updates.original_price) < 0) ||
+    (updates.discounted_price !== undefined && Number(updates.discounted_price) < 0)
   ) {
-    throw new AppError('Discounted price cannot exceed original price.', 400, 'INVALID_PRICE');
+    throw new AppError('Product prices cannot be negative.', 400, 'INVALID_PRICE');
+  }
+
+  if (updates.original_price !== undefined || updates.discounted_price !== undefined) {
+    const { data: existingProd } = await supabase
+      .from('products')
+      .select('original_price, discounted_price')
+      .eq('id', id)
+      .maybeSingle();
+    if (!existingProd) throw new AppError('Product not found', 404, 'NOT_FOUND');
+
+    const effectiveOriginal =
+      updates.original_price !== undefined
+        ? Number(updates.original_price)
+        : Number(existingProd.original_price);
+    const effectiveDiscounted =
+      updates.discounted_price !== undefined
+        ? Number(updates.discounted_price)
+        : Number(existingProd.discounted_price);
+
+    if (effectiveDiscounted > effectiveOriginal) {
+      throw new AppError('Discounted price cannot exceed original price.', 400, 'INVALID_PRICE');
+    }
   }
 
   const { data, error } = await supabase
@@ -896,12 +920,25 @@ export const adminUpdateContactEnquiry = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const ALLOWED_SITE_SETTING_KEYS = new Set([
+  'business',
+  'announcement',
+  'festival_banner',
+  'explore_reels',
+  'policies',
+  'lens_pricing_meta',
+  'lens_usages',
+]);
+
 // Site Settings, Homepage Sections, Media Upload
 export const adminUpdateSiteSettings = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const { key, value } = req.body;
-  if (!key || typeof value !== 'object') {
+  if (!key || typeof value !== 'object' || Array.isArray(value) || value === null) {
     throw new AppError('key and value object are required', 400, 'VALIDATION_ERROR');
+  }
+  if (!ALLOWED_SITE_SETTING_KEYS.has(key)) {
+    throw new AppError('Unsupported settings key.', 400, 'INVALID_SETTINGS_KEY');
   }
 
   const { data, error } = await supabase
@@ -964,7 +1001,8 @@ export const adminUpdateHomepageSection = asyncHandler(async (req, res) => {
 export const adminUploadSiteMedia = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   if (!req.file) throw new AppError('Image file is required', 400, 'FILE_REQUIRED');
-  const folder = req.body.folder || 'general';
+  const rawFolder = String(req.body.folder || 'general');
+  const folder = rawFolder.replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
   const result = await uploadPublicBucketImage(supabase, 'site-media', folder, req.file);
   res.status(201).json({ success: true, data: result });
 });

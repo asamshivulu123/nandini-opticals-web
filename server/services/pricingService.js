@@ -5,10 +5,27 @@ import { AppError } from '../utils/AppError.js';
  * Verifies current product prices, stock availability, lens option prices,
  * and coating prices strictly on the backend from authoritative DB records.
  */
-export async function calculateAndVerifyOrderItems(supabase, requestedItems) {
+export async function calculateAndVerifyOrderItems(supabase, requestedItems, userId = null) {
   const productIds = [...new Set(requestedItems.map((i) => i.productId))];
   const lensOptionIds = [...new Set(requestedItems.map((i) => i.lensOptionId).filter(Boolean))];
   const coatingIds = [...new Set(requestedItems.flatMap((i) => i.coatingIds || []))];
+  const prescriptionIds = [...new Set(requestedItems.map((i) => i.prescriptionId).filter(Boolean))];
+
+  if (userId && prescriptionIds.length > 0) {
+    const { data: rxRows, error: rxErr } = await supabase
+      .from('prescriptions')
+      .select('id, user_id')
+      .in('id', prescriptionIds);
+    if (rxErr) throw new AppError('Failed to verify prescription ownership', 500, 'DB_ERROR');
+    const ownedIds = new Set(
+      (rxRows || []).filter((r) => r.user_id === userId).map((r) => r.id)
+    );
+    for (const rxId of prescriptionIds) {
+      if (!ownedIds.has(rxId)) {
+        throw new AppError('Invalid prescription reference for this account.', 403, 'FORBIDDEN');
+      }
+    }
+  }
 
   const { data: products, error: prodErr } = await supabase
     .from('products')

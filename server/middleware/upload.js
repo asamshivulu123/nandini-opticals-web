@@ -8,7 +8,58 @@ import { AppError } from '../utils/AppError.js';
 
 const memoryStorage = multer.memoryStorage();
 
-export const uploadPrescriptionFile = multer({
+export function hasValidFileMagicBytes(buffer, mimetype) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false;
+
+  if (mimetype === 'image/jpeg' || mimetype === 'image/jpg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimetype === 'image/png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (mimetype === 'image/webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mimetype === 'application/pdf') {
+    return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  return false;
+}
+
+function validateUploadedBuffers(req, res, next) {
+  const files = [];
+  if (req.file) files.push(req.file);
+  if (Array.isArray(req.files)) files.push(...req.files);
+
+  for (const file of files) {
+    if (!hasValidFileMagicBytes(file.buffer, file.mimetype)) {
+      return next(
+        new AppError(
+          'Uploaded file content does not match its declared file format.',
+          400,
+          'INVALID_FILE_CONTENT'
+        )
+      );
+    }
+  }
+  return next();
+}
+
+const prescriptionMulter = multer({
   storage: memoryStorage,
   limits: { fileSize: MAX_PRESCRIPTION_FILE_SIZE_BYTES, files: 1 },
   fileFilter: (req, file, cb) => {
@@ -19,7 +70,7 @@ export const uploadPrescriptionFile = multer({
   },
 }).single('file');
 
-export const uploadProductImages = multer({
+const productImagesMulter = multer({
   storage: memoryStorage,
   limits: { fileSize: MAX_PRODUCT_IMAGE_SIZE_BYTES, files: 8 },
   fileFilter: (req, file, cb) => {
@@ -30,7 +81,7 @@ export const uploadProductImages = multer({
   },
 }).array('images', 8);
 
-export const uploadSingleMedia = multer({
+const singleMediaMulter = multer({
   storage: memoryStorage,
   limits: { fileSize: MAX_PRODUCT_IMAGE_SIZE_BYTES, files: 1 },
   fileFilter: (req, file, cb) => {
@@ -40,3 +91,7 @@ export const uploadSingleMedia = multer({
     cb(null, true);
   },
 }).single('file');
+
+export const uploadPrescriptionFile = [prescriptionMulter, validateUploadedBuffers];
+export const uploadProductImages = [productImagesMulter, validateUploadedBuffers];
+export const uploadSingleMedia = [singleMediaMulter, validateUploadedBuffers];

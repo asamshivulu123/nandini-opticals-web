@@ -52,13 +52,21 @@ export const updateProfile = asyncHandler(async (req, res) => {
 
   const updates = {};
   if (typeof fullName === 'string' && fullName.trim().length >= 2) {
-    updates.full_name = fullName.trim();
+    updates.full_name = fullName.trim().slice(0, 120);
   }
   if (typeof mobileNumber === 'string' && mobileNumber.trim()) {
-    updates.mobile_number = mobileNumber.trim();
+    const cleanMobile = mobileNumber.trim();
+    if (!/^[+]?[0-9\s-]{10,15}$/.test(cleanMobile)) {
+      throw new AppError('Enter a valid 10-digit mobile number', 400, 'VALIDATION_ERROR');
+    }
+    updates.mobile_number = cleanMobile;
   }
   if (preferredLanguage === 'en' || preferredLanguage === 'te') {
     updates.preferred_language = preferredLanguage;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw new AppError('No valid profile fields provided', 400, 'VALIDATION_ERROR');
   }
 
   const { data, error } = await supabase
@@ -79,6 +87,9 @@ export const createAddress = asyncHandler(async (req, res) => {
   if (!houseNumber || !streetLocality || !cityVillage || !district || !pinCode) {
     throw new AppError('Complete address fields are required', 400, 'VALIDATION_ERROR');
   }
+  if (!/^[1-9][0-9]{5}$/.test(String(pinCode).trim())) {
+    throw new AppError('Enter a valid 6-digit PIN code', 400, 'VALIDATION_ERROR');
+  }
 
   if (isDefault) {
     await supabase.from('addresses').update({ is_default: false }).eq('user_id', req.user.id);
@@ -88,13 +99,13 @@ export const createAddress = asyncHandler(async (req, res) => {
     .from('addresses')
     .insert({
       user_id: req.user.id,
-      label: label || 'Home',
-      house_number: houseNumber,
-      street_locality: streetLocality,
-      city_village: cityVillage,
-      district,
-      pin_code: pinCode,
-      landmark: landmark || '',
+      label: String(label || 'Home').trim().slice(0, 40),
+      house_number: String(houseNumber).trim().slice(0, 120),
+      street_locality: String(streetLocality).trim().slice(0, 200),
+      city_village: String(cityVillage).trim().slice(0, 100),
+      district: String(district).trim().slice(0, 100),
+      pin_code: String(pinCode).trim(),
+      landmark: String(landmark || '').trim().slice(0, 160),
       is_default: Boolean(isDefault),
     })
     .select('*')
@@ -248,6 +259,17 @@ export const addCartItem = asyncHandler(async (req, res) => {
     );
   }
 
+  if (prescriptionId) {
+    const { data: rx } = await supabase
+      .from('prescriptions')
+      .select('id, user_id')
+      .eq('id', prescriptionId)
+      .maybeSingle();
+    if (!rx || rx.user_id !== req.user.id) {
+      throw new AppError('Invalid prescription reference for this account.', 403, 'FORBIDDEN');
+    }
+  }
+
   const cart = await getOrCreateCart(supabase, req.user.id);
   const { data, error } = await supabase
     .from('cart_items')
@@ -306,7 +328,19 @@ export const updateCartItem = asyncHandler(async (req, res) => {
   if (lensOptionId !== undefined) updates.lens_option_id = lensOptionId;
   if (coatingIds !== undefined) updates.coating_ids = coatingIds;
   if (prescriptionMethod !== undefined) updates.prescription_method = prescriptionMethod;
-  if (prescriptionId !== undefined) updates.prescription_id = prescriptionId;
+  if (prescriptionId !== undefined) {
+    if (prescriptionId !== null) {
+      const { data: rx } = await supabase
+        .from('prescriptions')
+        .select('id, user_id')
+        .eq('id', prescriptionId)
+        .maybeSingle();
+      if (!rx || rx.user_id !== req.user.id) {
+        throw new AppError('Invalid prescription reference for this account.', 403, 'FORBIDDEN');
+      }
+    }
+    updates.prescription_id = prescriptionId;
+  }
   if (manualPrescription !== undefined) updates.manual_prescription = manualPrescription;
   if (includePrescriptionInWhatsApp !== undefined) updates.include_prescription_in_whatsapp = Boolean(includePrescriptionInWhatsApp);
 
@@ -494,7 +528,11 @@ export const createRazorpayCheckoutOrder = asyncHandler(async (req, res) => {
     });
   }
 
-  const { verifiedItems, totals } = await calculateAndVerifyOrderItems(supabase, payload.items);
+  const { verifiedItems, totals } = await calculateAndVerifyOrderItems(
+    supabase,
+    payload.items,
+    req.user.id
+  );
   const amountPaise = Math.round(Number(totals.estimatedTotal || 0) * 100);
   if (amountPaise < 100) {
     throw new AppError('Order total must be at least ₹1 to pay online.', 400, 'INVALID_AMOUNT');
