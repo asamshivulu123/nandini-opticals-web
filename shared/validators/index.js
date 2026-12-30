@@ -111,6 +111,18 @@ export const createOrderEnquirySchema = z.object({
   fromCart: z.boolean().optional().default(false),
 });
 
+export const verifyRazorpayPaymentSchema = z.object({
+  razorpayOrderId: z.string().trim().min(1, 'Razorpay order ID is required'),
+  razorpayPaymentId: z.string().trim().min(1, 'Razorpay payment ID is required'),
+  razorpaySignature: z.string().trim().min(1, 'Razorpay payment signature is required'),
+  fromCart: z.boolean().optional().default(false),
+});
+
+export const razorpayFailureSchema = z.object({
+  razorpayOrderId: z.string().trim().min(1, 'Razorpay order ID is required'),
+  reason: z.string().trim().max(500).optional().default(''),
+});
+
 export const reviewSubmissionSchema = z.object({
   customerName: z.string().trim().min(2, 'Name is required').max(100),
   rating: z.number().int().min(1, 'Select a rating').max(5),

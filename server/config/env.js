@@ -29,4 +29,7 @@ export const env = {
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
   siteUrl: process.env.SITE_URL || '',
   whatsappDigits: process.env.WHATSAPP_DIGITS || '918142772048',
+  razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+  razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
+  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
 };

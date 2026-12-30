@@ -1,12 +1,14 @@
-import {
-  BUSINESS_INFO,
-  buildWhatsAppLink,
-  buildWhatsAppOrderMessage,
-  manualPrescriptionSchema,
-} from '../../shared/index.js';
+import { manualPrescriptionSchema } from '../../shared/index.js';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { calculateAndVerifyOrderItems } from '../services/pricingService.js';
+import {
+  captureRazorpayPayment,
+  createRazorpayOrder,
+  fetchRazorpayPayment,
+  verifyRazorpaySignature,
+  verifyRazorpayWebhookSignature,
+} from '../services/razorpayService.js';
 import {
   createShortLivedPrescriptionUrl,
   uploadPrivatePrescriptionFile,
@@ -17,6 +19,7 @@ import {
 } from '../services/userSyncService.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { invalidateCachePrefix } from '../utils/cache.js';
 import { generateReferenceCode } from '../utils/referenceCode.js';
 
 export const syncClerkUser = asyncHandler(async (req, res) => {
@@ -363,88 +366,208 @@ export const getPrescriptionSignedUrl = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { signedUrl, expiresInSeconds: 120 } });
 });
 
-export const createOrderEnquiry = asyncHandler(async (req, res) => {
+async function finalizeConfirmedOrder({
+  supabase,
+  orderRow,
+  razorpayPaymentId,
+  razorpaySignature = '',
+  paymentMethod = '',
+  clearCart = false,
+}) {
+  const paidAt = new Date().toISOString();
+
+  const { data: updatedOrder, error: updateErr } = await supabase
+    .from('order_enquiries')
+    .update({
+      payment_status: 'paid',
+      status: 'pending',
+      razorpay_payment_id: razorpayPaymentId,
+      razorpay_signature: razorpaySignature,
+      payment_method: paymentMethod,
+      paid_at: paidAt,
+    })
+    .eq('id', orderRow.id)
+    .select('*, order_enquiry_items(*)')
+    .single();
+
+  if (updateErr) {
+    throw new AppError(updateErr.message, 500, 'ORDER_CONFIRM_FAILED');
+  }
+
+  // Safely decrement frame stock upon confirmed payment
+  const items = updatedOrder.order_enquiry_items || [];
+  for (const item of items) {
+    if (!item.product_id || !item.quantity) continue;
+    try {
+      const { data: prod } = await supabase
+        .from('products')
+        .select('id, stock_quantity')
+        .eq('id', item.product_id)
+        .maybeSingle();
+      if (prod && typeof prod.stock_quantity === 'number') {
+        const nextStock = Math.max(0, prod.stock_quantity - item.quantity);
+        await supabase
+          .from('products')
+          .update({ stock_quantity: nextStock })
+          .eq('id', prod.id);
+      }
+    } catch {
+      // Do not fail payment confirmation on stock counter update
+    }
+  }
+  invalidateCachePrefix('products:');
+
+  if (clearCart && orderRow.user_id) {
+    const { data: cart } = await supabase
+      .from('carts')
+      .select('id')
+      .eq('user_id', orderRow.user_id)
+      .maybeSingle();
+    if (cart) {
+      await supabase.from('cart_items').delete().eq('cart_id', cart.id);
+    }
+  }
+
+  return updatedOrder;
+}
+
+export const createRazorpayCheckoutOrder = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const payload = req.validatedBody;
 
-  // Duplicate submission prevention via idempotency key
   const { data: existingOrder } = await supabase
     .from('order_enquiries')
-    .select('id, order_reference, whatsapp_message, frame_subtotal, lens_subtotal, coating_subtotal, discount_total, estimated_total')
+    .select('*, order_enquiry_items(*)')
     .eq('idempotency_key', payload.idempotencyKey)
+    .eq('user_id', req.user.id)
     .maybeSingle();
 
-  if (existingOrder) {
-    const whatsappUrl = buildWhatsAppLink(existingOrder.whatsapp_message, env.whatsappDigits);
+  if (existingOrder?.payment_status === 'paid') {
     return res.json({
       success: true,
       data: {
-        orderId: existingOrder.id,
-        orderReference: existingOrder.order_reference,
-        whatsappMessage: existingOrder.whatsapp_message,
-        whatsappUrl,
-        totals: {
-          frameSubtotal: existingOrder.frame_subtotal,
-          lensSubtotal: existingOrder.lens_subtotal,
-          coatingSubtotal: existingOrder.coating_subtotal,
-          discountTotal: existingOrder.discount_total,
-          estimatedTotal: existingOrder.estimated_total,
-        },
-        duplicatePrevented: true,
+        alreadyPaid: true,
+        order: existingOrder,
       },
     });
   }
 
   const { verifiedItems, totals } = await calculateAndVerifyOrderItems(supabase, payload.items);
-  const orderReference = generateReferenceCode('NO');
+  const amountPaise = Math.round(Number(totals.estimatedTotal || 0) * 100);
+  if (amountPaise < 100) {
+    throw new AppError('Order total must be at least ₹1 to pay online.', 400, 'INVALID_AMOUNT');
+  }
 
-  const whatsappMessage = buildWhatsAppOrderMessage({
-    orderReference,
-    customer: payload.customer,
-    items: verifiedItems,
-    totals,
-  });
+  // Reuse awaiting_payment Razorpay order if amount matches cleanly
+  if (
+    existingOrder &&
+    existingOrder.razorpay_order_id &&
+    existingOrder.payment_status === 'pending' &&
+    Number(existingOrder.amount_paise) === amountPaise
+  ) {
+    return res.json({
+      success: true,
+      data: {
+        alreadyPaid: false,
+        keyId: env.razorpayKeyId,
+        razorpayOrderId: existingOrder.razorpay_order_id,
+        amountPaise,
+        currency: 'INR',
+        orderId: existingOrder.id,
+        orderReference: existingOrder.order_reference,
+        totals,
+        customer: payload.customer,
+      },
+    });
+  }
 
-  // Read store WhatsApp digits from settings if configured, fallback to env/BUSINESS_INFO
-  const { data: businessSetting } = await supabase
-    .from('site_settings')
-    .select('value')
-    .eq('key', 'business')
-    .maybeSingle();
-  const whatsappDigits =
-    businessSetting?.value?.whatsappDigits || env.whatsappDigits || BUSINESS_INFO.whatsappDigits;
-
-  const { data: orderRow, error: orderErr } = await supabase
-    .from('order_enquiries')
-    .insert({
+  const orderReference = existingOrder?.order_reference || generateReferenceCode('NO');
+  const rzpOrder = await createRazorpayOrder({
+    amountPaise,
+    currency: 'INR',
+    receipt: orderReference,
+    notes: {
       order_reference: orderReference,
-      idempotency_key: payload.idempotencyKey,
-      user_id: req.user.id,
       customer_name: payload.customer.fullName,
       customer_mobile: payload.customer.mobileNumber,
-      customer_email: payload.customer.email,
-      delivery_method: payload.customer.deliveryMethod,
-      delivery_address: {
-        houseNumber: payload.customer.houseNumber,
-        streetLocality: payload.customer.streetLocality,
-        cityVillage: payload.customer.cityVillage,
-        district: payload.customer.district,
-        pinCode: payload.customer.pinCode,
-        landmark: payload.customer.landmark,
-      },
-      additional_notes: payload.customer.additionalInstructions || '',
-      frame_subtotal: totals.frameSubtotal,
-      lens_subtotal: totals.lensSubtotal,
-      coating_subtotal: totals.coatingSubtotal,
-      discount_total: totals.discountTotal,
-      estimated_total: totals.estimatedTotal,
-      whatsapp_message: whatsappMessage,
-      status: 'new',
-    })
-    .select('id, order_reference')
-    .single();
+    },
+  });
 
-  if (orderErr) throw new AppError(orderErr.message, 500, 'ORDER_SAVE_FAILED');
+  let orderRow;
+  if (existingOrder) {
+    const { data: updated, error: updateErr } = await supabase
+      .from('order_enquiries')
+      .update({
+        customer_name: payload.customer.fullName,
+        customer_mobile: payload.customer.mobileNumber,
+        customer_email: payload.customer.email,
+        delivery_method: payload.customer.deliveryMethod,
+        delivery_address: {
+          houseNumber: payload.customer.houseNumber,
+          streetLocality: payload.customer.streetLocality,
+          cityVillage: payload.customer.cityVillage,
+          district: payload.customer.district,
+          pinCode: payload.customer.pinCode,
+          landmark: payload.customer.landmark,
+        },
+        additional_notes: payload.customer.additionalInstructions || '',
+        frame_subtotal: totals.frameSubtotal,
+        lens_subtotal: totals.lensSubtotal,
+        coating_subtotal: totals.coatingSubtotal,
+        discount_total: totals.discountTotal,
+        estimated_total: totals.estimatedTotal,
+        whatsapp_message: '',
+        payment_provider: 'razorpay',
+        payment_status: 'pending',
+        razorpay_order_id: rzpOrder.id,
+        amount_paise: amountPaise,
+        status: 'awaiting_payment',
+      })
+      .eq('id', existingOrder.id)
+      .select('id, order_reference')
+      .single();
+
+    if (updateErr) throw new AppError(updateErr.message, 500, 'ORDER_SAVE_FAILED');
+    orderRow = updated;
+    await supabase.from('order_enquiry_items').delete().eq('order_enquiry_id', orderRow.id);
+  } else {
+    const { data: inserted, error: orderErr } = await supabase
+      .from('order_enquiries')
+      .insert({
+        order_reference: orderReference,
+        idempotency_key: payload.idempotencyKey,
+        user_id: req.user.id,
+        customer_name: payload.customer.fullName,
+        customer_mobile: payload.customer.mobileNumber,
+        customer_email: payload.customer.email,
+        delivery_method: payload.customer.deliveryMethod,
+        delivery_address: {
+          houseNumber: payload.customer.houseNumber,
+          streetLocality: payload.customer.streetLocality,
+          cityVillage: payload.customer.cityVillage,
+          district: payload.customer.district,
+          pinCode: payload.customer.pinCode,
+          landmark: payload.customer.landmark,
+        },
+        additional_notes: payload.customer.additionalInstructions || '',
+        frame_subtotal: totals.frameSubtotal,
+        lens_subtotal: totals.lensSubtotal,
+        coating_subtotal: totals.coatingSubtotal,
+        discount_total: totals.discountTotal,
+        estimated_total: totals.estimatedTotal,
+        whatsapp_message: '',
+        payment_provider: 'razorpay',
+        payment_status: 'pending',
+        razorpay_order_id: rzpOrder.id,
+        amount_paise: amountPaise,
+        status: 'awaiting_payment',
+      })
+      .select('id, order_reference')
+      .single();
+
+    if (orderErr) throw new AppError(orderErr.message, 500, 'ORDER_SAVE_FAILED');
+    orderRow = inserted;
+  }
 
   const itemInserts = verifiedItems.map((item) => ({
     order_enquiry_id: orderRow.id,
@@ -471,31 +594,212 @@ export const createOrderEnquiry = asyncHandler(async (req, res) => {
   const { error: itemsErr } = await supabase.from('order_enquiry_items').insert(itemInserts);
   if (itemsErr) throw new AppError(itemsErr.message, 500, 'ORDER_ITEMS_SAVE_FAILED');
 
-  if (payload.fromCart) {
-    const { data: cart } = await supabase
-      .from('carts')
-      .select('id')
-      .eq('user_id', req.user.id)
-      .maybeSingle();
-    if (cart) {
-      await supabase.from('cart_items').delete().eq('cart_id', cart.id);
-    }
-  }
-
-  const whatsappUrl = buildWhatsAppLink(whatsappMessage, whatsappDigits);
-
   res.status(201).json({
     success: true,
     data: {
+      alreadyPaid: false,
+      keyId: env.razorpayKeyId,
+      razorpayOrderId: rzpOrder.id,
+      amountPaise,
+      currency: rzpOrder.currency || 'INR',
       orderId: orderRow.id,
       orderReference: orderRow.order_reference,
-      whatsappMessage,
-      whatsappUrl,
       totals,
-      notice:
-        'Your order enquiry has been recorded. Please send the prefilled WhatsApp message to +91 8142772048 so Nandini Opticals can manually verify and confirm your order.',
+      customer: payload.customer,
     },
   });
+});
+
+export const verifyRazorpayPayment = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature, fromCart } = req.validatedBody;
+
+  const { data: orderRow, error: orderFetchErr } = await supabase
+    .from('order_enquiries')
+    .select('*, order_enquiry_items(*)')
+    .eq('razorpay_order_id', razorpayOrderId)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+
+  if (orderFetchErr) throw new AppError(orderFetchErr.message, 500, 'DB_ERROR');
+  if (!orderRow) throw new AppError('Order not found for this payment.', 404, 'ORDER_NOT_FOUND');
+
+  if (orderRow.payment_status === 'paid') {
+    if (fromCart) {
+      const { data: cart } = await supabase
+        .from('carts')
+        .select('id')
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+      if (cart) {
+        await supabase.from('cart_items').delete().eq('cart_id', cart.id);
+      }
+    }
+    return res.json({
+      success: true,
+      data: {
+        order: orderRow,
+        message: 'Payment verified and order confirmed!',
+      },
+    });
+  }
+
+  const signatureValid = verifyRazorpaySignature({
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature,
+  });
+
+  if (!signatureValid) {
+    throw new AppError(
+      'Payment signature verification failed. Please contact support if amount was debited.',
+      400,
+      'INVALID_PAYMENT_SIGNATURE'
+    );
+  }
+
+  const payment = await fetchRazorpayPayment(razorpayPaymentId);
+  if (payment.order_id !== razorpayOrderId) {
+    throw new AppError('Razorpay payment does not match this order.', 400, 'ORDER_MISMATCH');
+  }
+
+  const expectedPaise =
+    Number(orderRow.amount_paise) > 0
+      ? Number(orderRow.amount_paise)
+      : Math.round(Number(orderRow.estimated_total || 0) * 100);
+
+  if (Number(payment.amount) !== expectedPaise) {
+    throw new AppError('Paid amount does not match the verified order total.', 400, 'AMOUNT_MISMATCH');
+  }
+
+  let verifiedPayment = payment;
+  if (payment.status === 'authorized') {
+    verifiedPayment = await captureRazorpayPayment(razorpayPaymentId, expectedPaise, 'INR');
+  }
+
+  if (verifiedPayment.status !== 'captured') {
+    throw new AppError(
+      `Payment is not captured (current status: ${verifiedPayment.status}).`,
+      400,
+      'PAYMENT_NOT_CAPTURED'
+    );
+  }
+
+  const confirmedOrder = await finalizeConfirmedOrder({
+    supabase,
+    orderRow,
+    razorpayPaymentId,
+    razorpaySignature,
+    paymentMethod: verifiedPayment.method || '',
+    clearCart: Boolean(fromCart),
+  });
+
+  res.json({
+    success: true,
+    data: {
+      order: confirmedOrder,
+      message: 'Payment successful! Your order has been confirmed.',
+    },
+  });
+});
+
+export const recordRazorpayFailure = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { razorpayOrderId, reason } = req.validatedBody;
+
+  const { data: orderRow } = await supabase
+    .from('order_enquiries')
+    .select('id, payment_status')
+    .eq('razorpay_order_id', razorpayOrderId)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+
+  if (orderRow && orderRow.payment_status !== 'paid') {
+    await supabase
+      .from('order_enquiries')
+      .update({
+        payment_status: 'failed',
+        status: 'awaiting_payment',
+        admin_notes: reason ? `Payment failed: ${reason}` : 'Payment failed',
+      })
+      .eq('id', orderRow.id);
+  }
+
+  res.json({
+    success: true,
+    message: 'Payment failure recorded. You can retry checkout anytime.',
+  });
+});
+
+export const handleRazorpayWebhook = asyncHandler(async (req, res) => {
+  const signature = req.header('X-Razorpay-Signature');
+  if (env.razorpayWebhookSecret) {
+    const valid = verifyRazorpayWebhookSignature(req.rawBody || JSON.stringify(req.body), signature);
+    if (!valid) {
+      throw new AppError('Invalid Razorpay webhook signature', 400, 'INVALID_WEBHOOK_SIGNATURE');
+    }
+  } else {
+    throw new AppError('Webhook secret is not configured', 503, 'WEBHOOK_NOT_CONFIGURED');
+  }
+
+  const event = req.body?.event;
+  const paymentEntity = req.body?.payload?.payment?.entity;
+  const orderEntity = req.body?.payload?.order?.entity;
+  const razorpayOrderId = paymentEntity?.order_id || orderEntity?.id;
+
+  if (!razorpayOrderId) {
+    return res.json({ success: true, received: true });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: orderRow } = await supabase
+    .from('order_enquiries')
+    .select('*, order_enquiry_items(*)')
+    .eq('razorpay_order_id', razorpayOrderId)
+    .maybeSingle();
+
+  if (!orderRow) {
+    return res.json({ success: true, received: true });
+  }
+
+  if (event === 'payment.captured' || event === 'order.paid') {
+    if (orderRow.payment_status !== 'paid') {
+      await finalizeConfirmedOrder({
+        supabase,
+        orderRow,
+        razorpayPaymentId: paymentEntity?.id || orderRow.razorpay_payment_id || '',
+        razorpaySignature: '',
+        paymentMethod: paymentEntity?.method || '',
+        clearCart: true,
+      });
+    }
+  } else if (event === 'payment.failed') {
+    if (orderRow.payment_status !== 'paid') {
+      await supabase
+        .from('order_enquiries')
+        .update({
+          payment_status: 'failed',
+          status: 'awaiting_payment',
+        })
+        .eq('id', orderRow.id);
+    }
+  }
+
+  res.json({ success: true, received: true });
+});
+
+export const getMyOrders = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('order_enquiries')
+    .select('*, order_enquiry_items(*)')
+    .eq('user_id', req.user.id)
+    .eq('payment_status', 'paid')
+    .order('paid_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false });
+
+  if (error) throw new AppError(error.message, 500, 'DB_ERROR');
+  res.json({ success: true, data: data || [] });
 });
 
 export const submitReview = asyncHandler(async (req, res) => {

@@ -397,7 +397,7 @@ export default function ProductDetails() {
               <div className="flex items-center gap-2 rounded-[12px] bg-[#F7F8FA] px-4 py-3 text-xs text-[#4B5563]">
                 <ShieldCheck size={16} className="shrink-0 text-[#C9A227]" />
                 <span>
-                  Orders are finalized via WhatsApp (+91 8142772048) and manually verified by Nandini Opticals.
+                  Pay securely online via Razorpay for instant order confirmation from Nandini Opticals, Sircilla.
                 </span>
               </div>
             </div>

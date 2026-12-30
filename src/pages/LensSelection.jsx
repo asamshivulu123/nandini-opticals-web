@@ -5,7 +5,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  Copy,
+  CreditCard,
   Eye,
   FileText,
   Glasses,
@@ -32,12 +32,14 @@ import {
   manualPrescriptionSchema,
 } from '../../shared/index.js';
 import { Badge, Button, Skeleton } from '../ui/index.js';
+import { OrderConfirmationCard } from '../components/checkout/OrderConfirmationCard.jsx';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useSite } from '../context/SiteContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
+import { openRazorpayCheckout } from '../services/razorpay.js';
 
 const USAGE_ICONS = {
   Eye,
@@ -65,7 +67,7 @@ export default function LensSelection() {
       ? configuredLensUsages
       : LENS_USAGES;
 
-  useDocumentTitle('Customize Lenses', 'Select lenses, submit prescription, and order via WhatsApp.');
+  useDocumentTitle('Customize Lenses', 'Select lenses, submit prescription, and pay securely online.');
 
   const [product, setProduct] = useState(null);
   const [loadingProduct, setLoadingProduct] = useState(true);
@@ -107,7 +109,6 @@ export default function LensSelection() {
   const [rightEye, setRightEye] = useState({ ...EMPTY_EYE });
   const [leftEye, setLeftEye] = useState({ ...EMPTY_EYE });
   const [consentToStore, setConsentToStore] = useState(false);
-  const [includePrescriptionInWhatsApp, setIncludePrescriptionInWhatsApp] = useState(false);
   const [uploadedFile, setUploadedFile] = useState(null);
   const [uploadedPrescriptionId, setUploadedPrescriptionId] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -132,11 +133,11 @@ export default function LensSelection() {
   });
   const [savedAddresses, setSavedAddresses] = useState([]);
 
-  // Step 7: WhatsApp Result
+  // Step 6: Razorpay Payment & Order Confirmation
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [submittingOrder, setSubmittingOrder] = useState(false);
-  const [orderResult, setOrderResult] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [addingToCart, setAddingToCart] = useState(false);
 
   useEffect(() => {
@@ -285,7 +286,7 @@ export default function LensSelection() {
           rightEye: normalizedRightEye,
           leftEye: normalizedLeftEye,
           consentToStore,
-          includeInWhatsApp: includePrescriptionInWhatsApp,
+          includeInWhatsApp: false,
         });
         if (!parsed.success) {
           setErrorMsg(parsed.error.issues[0]?.message || 'Check your prescription values.');
@@ -329,7 +330,7 @@ export default function LensSelection() {
     }
 
     if (step === 5) {
-      await handleSubmitWhatsAppOrder();
+      await handlePayWithRazorpay();
     }
   };
 
@@ -352,7 +353,7 @@ export default function LensSelection() {
           prescriptionMethod === 'manual'
             ? { rightEye: normalizedRightEye, leftEye: normalizedLeftEye }
             : {},
-        includePrescriptionInWhatsApp,
+        includePrescriptionInWhatsApp: false,
       });
     } catch (err) {
       setErrorMsg(err.message);
@@ -361,13 +362,13 @@ export default function LensSelection() {
     }
   };
 
-  const handleSubmitWhatsAppOrder = async () => {
+  const handlePayWithRazorpay = async () => {
     setErrorMsg('');
     setSubmittingOrder(true);
     try {
       const normalizedRightEye = showAddPd ? rightEye : { ...rightEye, add: '', pd: '' };
       const normalizedLeftEye = showAddPd ? leftEye : { ...leftEye, add: '', pd: '' };
-      const res = await api.post('/order-enquiries', {
+      const orderRes = await api.post('/payments/razorpay/create-order', {
         idempotencyKey,
         customer,
         fromCart: false,
@@ -387,27 +388,54 @@ export default function LensSelection() {
                     rightEye: normalizedRightEye,
                     leftEye: normalizedLeftEye,
                     consentToStore: true,
-                    includeInWhatsApp: includePrescriptionInWhatsApp,
+                    includeInWhatsApp: false,
                   }
                 : null,
-            includePrescriptionInWhatsApp,
+            includePrescriptionInWhatsApp: false,
           },
         ],
       });
-      setOrderResult(res.data?.data);
+
+      const data = orderRes.data?.data;
+      if (data?.alreadyPaid && data?.order) {
+        setConfirmedOrder(data.order);
+        setStep(6);
+        return;
+      }
+
+      const paymentResponse = await openRazorpayCheckout({
+        keyId: data.keyId,
+        razorpayOrderId: data.razorpayOrderId,
+        amountPaise: data.amountPaise,
+        currency: data.currency || 'INR',
+        orderReference: data.orderReference,
+        customer,
+        onPaymentFailed: (reason) => {
+          api
+            .post('/payments/razorpay/failed', {
+              razorpayOrderId: data.razorpayOrderId,
+              reason,
+            })
+            .catch(() => {});
+        },
+      });
+
+      setVerifyingPayment(true);
+      const verifyRes = await api.post('/payments/razorpay/verify', {
+        razorpayOrderId: paymentResponse.razorpay_order_id,
+        razorpayPaymentId: paymentResponse.razorpay_payment_id,
+        razorpaySignature: paymentResponse.razorpay_signature,
+        fromCart: false,
+      });
+
+      setConfirmedOrder(verifyRes.data?.data?.order || null);
       setStep(6);
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'Payment could not be completed. Please try again.');
     } finally {
       setSubmittingOrder(false);
+      setVerifyingPayment(false);
     }
-  };
-
-  const handleCopyMessage = async () => {
-    if (!orderResult?.whatsappMessage) return;
-    await navigator.clipboard.writeText(orderResult.whatsappMessage);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
   };
 
   if (loadingProduct || authLoading) {
@@ -705,17 +733,6 @@ export default function LensSelection() {
                           />
                           <span>
                             I consent to Nandini Opticals storing my prescription privately to process this order.
-                          </span>
-                        </label>
-                        <label className="flex items-start gap-2.5 text-sm text-[#4B5563] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={includePrescriptionInWhatsApp}
-                            onChange={(e) => setIncludePrescriptionInWhatsApp(e.target.checked)}
-                            className="mt-1 h-4 w-4 accent-[#14213D]"
-                          />
-                          <span>
-                            Optional: Include numeric prescription values in the prefilled WhatsApp message (otherwise they stay private in the store dashboard).
                           </span>
                         </label>
                       </div>
@@ -1118,9 +1135,9 @@ export default function LensSelection() {
               {step === 5 && (
                 <div className="space-y-6">
                   <div>
-                    <h2 className="text-xl font-bold text-[#14213D]">5. Review Your Order Enquiry</h2>
+                    <h2 className="text-xl font-bold text-[#14213D]">5. Review Your Order &amp; Pay</h2>
                     <p className="mt-1 text-sm text-[#4B5563]">
-                      Verify all selections below before sending your order on WhatsApp. You can go back to edit any section.
+                      Verify all selections below before paying securely via Razorpay. Your order is confirmed immediately after payment succeeds.
                     </p>
                   </div>
 
@@ -1183,55 +1200,9 @@ export default function LensSelection() {
                 </div>
               )}
 
-              {/* STEP 6: WHATSAPP ORDER */}
-              {step === 6 && orderResult && (
-                <div className="space-y-6 text-center py-4">
-                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                    <CheckCircle2 size={32} />
-                  </div>
-                  <div>
-                    <Badge tone="gold">Order Reference: {orderResult.orderReference}</Badge>
-                    <h2 className="mt-3 text-2xl font-bold text-[#14213D]">
-                      Ready to Send on WhatsApp
-                    </h2>
-                    <p className="mt-2 mx-auto max-w-lg text-sm text-[#4B5563]">
-                      Click below to open WhatsApp with your formatted order enquiry to{' '}
-                      <strong className="text-[#14213D]">+91 8142772048</strong>, then press Send.
-                      Our store owner will manually review and confirm your order.
-                    </p>
-                  </div>
-
-                  {prescriptionMethod === 'uploaded' && (
-                    <div className="mx-auto max-w-lg rounded-[12px] border border-[#C9A227]/40 bg-[#C9A227]/10 p-4 text-xs text-[#14213D]">
-                      Your prescription file is stored privately for our store team. If helpful, you may also attach it directly inside the WhatsApp chat.
-                    </div>
-                  )}
-
-                  <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
-                    <a
-                      href={orderResult.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-[12px] bg-[#14213D] px-6 py-3 text-base font-semibold text-white hover:bg-[#1d2e54] transition-colors"
-                    >
-                      <MessageCircle size={20} className="text-[#C9A227]" />
-                      {t('wizard.placeOrderWhatsApp')}
-                    </a>
-                    <Button variant="outline" onClick={handleCopyMessage} className="w-full sm:w-auto">
-                      <Copy size={16} />
-                      {copied ? 'Order Message Copied!' : 'Copy Order Message'}
-                    </Button>
-                  </div>
-
-                  <div className="mx-auto max-w-xl text-left">
-                    <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
-                      Message Preview (Fallback Copy)
-                    </p>
-                    <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 text-xs text-[#14213D]">
-                      {orderResult.whatsappMessage}
-                    </pre>
-                  </div>
-                </div>
+              {/* STEP 6: PAYMENT SUCCESS & ORDER CONFIRMATION */}
+              {step === 6 && confirmedOrder && (
+                <OrderConfirmationCard order={confirmedOrder} />
               )}
 
               {errorMsg && (
@@ -1245,7 +1216,7 @@ export default function LensSelection() {
                 <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-5">
                   <Button
                     variant="outline"
-                    disabled={step === 1}
+                    disabled={step === 1 || submittingOrder || verifyingPayment}
                     onClick={() => setStep((s) => Math.max(1, s - 1))}
                   >
                     {t('common.back')}
@@ -1271,10 +1242,21 @@ export default function LensSelection() {
                     ) : (
                       <Button
                         variant={step === 5 ? 'gold' : 'primary'}
-                        loading={submittingOrder}
+                        loading={submittingOrder || verifyingPayment}
                         onClick={handleNext}
                       >
-                        {step === 5 ? t('wizard.placeOrderWhatsApp') : t('common.next')}
+                        {step === 5 ? (
+                          verifyingPayment ? (
+                            'Verifying Payment...'
+                          ) : (
+                            <>
+                              <CreditCard size={17} />
+                              {t('wizard.placeOrderWhatsApp')}
+                            </>
+                          )
+                        ) : (
+                          t('common.next')
+                        )}
                       </Button>
                     )}
                   </div>
@@ -1346,10 +1328,10 @@ export default function LensSelection() {
 
             <div className="rounded-[10px] bg-[#F7F8FA] p-3 text-xs text-[#4B5563] space-y-1">
               <p>
-                All bookings are redirected to WhatsApp (+91 8142772048) and our team will contact you soon.
+                Pay securely online via Razorpay (UPI, Cards, Netbanking) for instant order confirmation.
               </p>
               <p className="font-medium text-[#14213D]">
-                This is not the final price — our team will get back to you soon.
+                Your order reflects immediately with our Sircilla store team after payment.
               </p>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarCheck, FileText, Heart, LogOut, MapPin, Plus, Star, Trash2, User } from 'lucide-react';
+import { CalendarCheck, FileText, Heart, LogOut, MapPin, PackageCheck, Plus, Star, Trash2, User } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { formatINR } from '../../shared/index.js';
 import { Badge, Button } from '../ui/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -20,6 +21,7 @@ export default function Account() {
   useDocumentTitle('My Account');
 
   const [data, setData] = useState({ profile: null, addresses: [], prescriptions: [], wishlist: [] });
+  const [orders, setOrders] = useState([]);
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -58,6 +60,15 @@ export default function Account() {
       navigate('/sign-in', { state: { from: '/account' }, replace: true });
     }
   }, [authLoading, isAuthenticated, navigate]);
+
+  useEffect(() => {
+    if (!authLoading && isAuthenticated) {
+      api
+        .get('/orders')
+        .then((res) => setOrders(res.data?.data || []))
+        .catch(() => {});
+    }
+  }, [authLoading, isAuthenticated]);
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -179,8 +190,67 @@ export default function Account() {
           </div>
         </section>
 
-        {/* Addresses & Prescriptions */}
+        {/* Addresses, Orders & Prescriptions */}
         <div className="space-y-8 lg:col-span-7">
+          {/* Confirmed Orders */}
+          <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-6 space-y-4">
+            <div className="flex items-center gap-2 text-[#14213D]">
+              <PackageCheck size={18} className="text-[#C9A227]" />
+              <h2 className="text-lg font-semibold">My Confirmed Orders</h2>
+            </div>
+            {orders.length === 0 ? (
+              <p className="text-sm text-[#4B5563]">
+                No paid orders yet. Completed Razorpay orders will appear here with payment and dispatch status.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {orders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-[#14213D]">
+                          {ord.order_reference}
+                        </span>
+                        <span className="ml-2 text-[#4B5563]">
+                          {new Date(ord.paid_at || ord.created_at).toLocaleDateString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone="success">Paid</Badge>
+                        <Badge tone={ord.status === 'dispatched' ? 'success' : 'gold'}>
+                          {ord.status === 'dispatched' ? 'Dispatched' : 'Pending Dispatch'}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="space-y-1 text-[#4B5563]">
+                      {(ord.order_enquiry_items || []).map((item) => (
+                        <p key={item.id}>
+                          {item.product_name} × {item.quantity} ({item.lens_type_name || 'Standard'})
+                        </p>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2">
+                      <span className="font-mono text-[11px] text-[#4B5563]">
+                        {ord.razorpay_payment_id ? `Payment ID: ${ord.razorpay_payment_id}` : ''}
+                      </span>
+                      <span className="text-sm font-bold text-[#14213D]">
+                        {formatINR(ord.estimated_total)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Saved Addresses */}
           <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-6 space-y-4">
             <div className="flex items-center justify-between">

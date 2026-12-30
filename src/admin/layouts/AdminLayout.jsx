@@ -10,8 +10,8 @@ import {
   LayoutTemplate,
   LogOut,
   Menu,
-  MessageCircle,
   Settings,
+  ShoppingBag,
   Sliders,
   Star,
   Users,
@@ -22,11 +22,11 @@ import { BrandLogo } from '../../ui/index.js';
 import { useAdminAuth } from '../context/AdminAuthContext.jsx';
 
 const NAV_ITEMS = [
-  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin', label: 'Orders', icon: ShoppingBag, end: true },
+  { to: '/admin/dashboard', label: 'Store Overview', icon: LayoutDashboard },
   { to: '/admin/products', label: 'Products', icon: Glasses },
   { to: '/admin/categories', label: 'Categories', icon: FolderTree },
   { to: '/admin/lens-options', label: 'Lens Options', icon: Sliders },
-  { to: '/admin/orders', label: 'Order Enquiries', icon: MessageCircle },
   { to: '/admin/prescriptions', label: 'Prescriptions', icon: FileText },
   { to: '/admin/reviews', label: 'Reviews', icon: Star },
   { to: '/admin/appointments', label: 'Appointments', icon: CalendarCheck },

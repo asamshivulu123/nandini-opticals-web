@@ -71,7 +71,14 @@ export const PRESCRIPTION_METHODS = {
   STORE_TEST: 'store_test',
 };
 
-export const ORDER_ENQUIRY_STATUSES = ['new', 'contacted', 'confirmed', 'cancelled'];
+export const ORDER_ENQUIRY_STATUSES = [
+  'awaiting_payment',
+  'pending',
+  'confirmed',
+  'dispatched',
+  'cancelled',
+];
+export const PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded'];
 export const REVIEW_STATUSES = ['pending', 'approved', 'rejected', 'hidden'];
 export const APPOINTMENT_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 

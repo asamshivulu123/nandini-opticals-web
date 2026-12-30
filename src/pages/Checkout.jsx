@@ -1,20 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Copy, MessageCircle } from 'lucide-react';
+import { CreditCard, Lock, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { customerDetailsSchema, formatINR } from '../../shared/index.js';
-import { Badge, Button } from '../ui/index.js';
+import { Button } from '../ui/index.js';
+import { OrderConfirmationCard } from '../components/checkout/OrderConfirmationCard.jsx';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
+import { openRazorpayCheckout } from '../services/razorpay.js';
 
 export default function Checkout() {
   const navigate = useNavigate();
-  const { isAuthenticated, profile, loading: authLoading } = useAuth();
+  const { isAuthenticated, profile, customerData, loading: authLoading } = useAuth();
   const { items, estimatedTotal, fetchCart } = useCart();
 
-  useDocumentTitle('WhatsApp Checkout');
+  useDocumentTitle('Secure Checkout');
 
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [customer, setCustomer] = useState({
@@ -32,8 +34,8 @@ export default function Checkout() {
   });
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -52,7 +54,9 @@ export default function Checkout() {
     }
   }, [profile]);
 
-  const handlePlaceOrder = async (e) => {
+  const savedAddresses = customerData?.addresses || [];
+
+  const handlePayWithRazorpay = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     const parsed = customerDetailsSchema.safeParse(customer);
@@ -63,7 +67,7 @@ export default function Checkout() {
 
     setSubmitting(true);
     try {
-      const res = await api.post('/order-enquiries', {
+      const orderRes = await api.post('/payments/razorpay/create-order', {
         idempotencyKey,
         customer: parsed.data,
         fromCart: true,
@@ -76,54 +80,56 @@ export default function Checkout() {
           prescriptionMethod: item.prescription_method || 'store_test',
           prescriptionId: item.prescription_id || null,
           manualPrescription: null,
-          includePrescriptionInWhatsApp: Boolean(item.include_prescription_in_whatsapp),
+          includePrescriptionInWhatsApp: false,
         })),
       });
-      setResult(res.data?.data);
-      fetchCart();
+
+      const data = orderRes.data?.data;
+      if (data?.alreadyPaid && data?.order) {
+        setConfirmedOrder(data.order);
+        await fetchCart();
+        return;
+      }
+
+      const paymentResponse = await openRazorpayCheckout({
+        keyId: data.keyId,
+        razorpayOrderId: data.razorpayOrderId,
+        amountPaise: data.amountPaise,
+        currency: data.currency || 'INR',
+        orderReference: data.orderReference,
+        customer: parsed.data,
+        onPaymentFailed: (reason) => {
+          api
+            .post('/payments/razorpay/failed', {
+              razorpayOrderId: data.razorpayOrderId,
+              reason,
+            })
+            .catch(() => {});
+        },
+      });
+
+      setVerifyingPayment(true);
+      const verifyRes = await api.post('/payments/razorpay/verify', {
+        razorpayOrderId: paymentResponse.razorpay_order_id,
+        razorpayPaymentId: paymentResponse.razorpay_payment_id,
+        razorpaySignature: paymentResponse.razorpay_signature,
+        fromCart: true,
+      });
+
+      setConfirmedOrder(verifyRes.data?.data?.order || null);
+      await fetchCart();
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'Unable to complete payment. Please try again.');
     } finally {
       setSubmitting(false);
+      setVerifyingPayment(false);
     }
   };
 
-  if (result) {
+  if (confirmedOrder) {
     return (
-      <PageTransition className="mx-auto max-w-2xl px-4 py-14 text-center space-y-6">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-          <CheckCircle2 size={32} />
-        </div>
-        <Badge tone="gold">Order Reference: {result.orderReference}</Badge>
-        <h1 className="text-2xl font-bold text-[#14213D]">Send Your Order on WhatsApp</h1>
-        <p className="text-sm text-[#4B5563]">
-          Your order enquiry has been saved. Tap the button below to open WhatsApp and press Send to{' '}
-          <strong className="text-[#14213D]">+91 8142772048</strong>. Orders are confirmed manually by Nandini Opticals.
-        </p>
-        <div className="flex flex-col justify-center gap-3 sm:flex-row">
-          <a
-            href={result.whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[12px] bg-[#14213D] px-6 text-base font-semibold text-white"
-          >
-            <MessageCircle size={18} className="text-[#C9A227]" />
-            Place Order via WhatsApp
-          </a>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              await navigator.clipboard.writeText(result.whatsappMessage);
-              setCopied(true);
-            }}
-          >
-            <Copy size={16} />
-            {copied ? 'Copied!' : 'Copy Order Message'}
-          </Button>
-        </div>
-        <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 text-left text-xs text-[#14213D]">
-          {result.whatsappMessage}
-        </pre>
+      <PageTransition className="mx-auto max-w-3xl px-4 py-10">
+        <OrderConfirmationCard order={confirmedOrder} />
       </PageTransition>
     );
   }
@@ -141,13 +147,44 @@ export default function Checkout() {
 
   return (
     <PageTransition className="mx-auto max-w-[1100px] px-4 py-10 sm:px-6">
-      <h1 className="text-2xl font-bold text-[#14213D]">WhatsApp Order Checkout</h1>
+      <h1 className="text-2xl font-bold text-[#14213D]">Secure Checkout</h1>
       <p className="mt-1 text-sm text-[#4B5563]">
-        All bookings are redirected to WhatsApp (+91 8142772048) and our team will contact you soon. This is not the final price — our team will get back to you soon.
+        Complete your delivery details and pay securely via Razorpay (UPI, Cards, Netbanking, or Wallets) for instant order confirmation.
       </p>
 
-      <form onSubmit={handlePlaceOrder} className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <form onSubmit={handlePayWithRazorpay} className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="space-y-4 rounded-[12px] border border-[#E5E7EB] bg-white p-6 lg:col-span-7">
+          {savedAddresses.length > 0 && (
+            <div className="space-y-2 pb-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
+                Fill from Saved Address
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {savedAddresses.map((addr) => (
+                  <button
+                    key={addr.id}
+                    type="button"
+                    onClick={() =>
+                      setCustomer((p) => ({
+                        ...p,
+                        deliveryMethod: 'home_delivery',
+                        houseNumber: addr.house_number,
+                        streetLocality: addr.street_locality,
+                        cityVillage: addr.city_village,
+                        district: addr.district,
+                        pinCode: addr.pin_code,
+                        landmark: addr.landmark,
+                      }))
+                    }
+                    className="rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-xs font-medium text-[#14213D] hover:border-[#14213D] cursor-pointer"
+                  >
+                    {addr.label}: {addr.house_number}, {addr.city_village}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-sm font-medium text-[#14213D]">Full Name *</label>
@@ -274,16 +311,33 @@ export default function Checkout() {
               ))}
             </div>
             <div className="flex justify-between border-t border-[#E5E7EB] pt-3 text-lg font-bold text-[#14213D]">
-              <span>Estimated Total</span>
+              <span>Total Payable</span>
               <span>{formatINR(estimatedTotal)}</span>
             </div>
-            <p className="text-xs text-[#4B5563]">
-              All bookings are redirected to WhatsApp (+91 8142772048) and we will contact you soon. This is not the final price — our team will get back to you soon.
-            </p>
-            <Button type="submit" variant="gold" loading={submitting} className="w-full">
-              <MessageCircle size={18} />
-              Place Order via WhatsApp
+            <div className="flex items-start gap-2 rounded-[10px] border border-[#E5E7EB] bg-white p-3 text-xs text-[#4B5563]">
+              <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#C9A227]" />
+              <span>
+                Secured by Razorpay. Your order is confirmed immediately once payment succeeds.
+              </span>
+            </div>
+            <Button
+              type="submit"
+              variant="gold"
+              loading={submitting || verifyingPayment}
+              className="w-full"
+            >
+              {verifyingPayment ? (
+                'Verifying Payment...'
+              ) : (
+                <>
+                  <CreditCard size={18} />
+                  Pay {formatINR(estimatedTotal)} with Razorpay
+                </>
+              )}
             </Button>
+            <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#4B5563]">
+              <Lock size={12} /> 256-bit Encrypted Payment · UPI, Cards &amp; Netbanking
+            </p>
           </div>
         </div>
       </form>

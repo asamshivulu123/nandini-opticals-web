@@ -10,6 +10,18 @@ import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { invalidateCachePrefix } from '../utils/cache.js';
 
+function toISTDateKey(isoOrDate) {
+  if (!isoOrDate) return '';
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
 export const getAdminProfile = asyncHandler(async (req, res) => {
   res.json({
     success: true,
@@ -21,7 +33,7 @@ export const getAdminProfile = asyncHandler(async (req, res) => {
 
 export const getDashboardStats = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
-  const today = new Date().toISOString().slice(0, 10);
+  const todayIST = toISTDateKey(new Date());
 
   const [
     productsRes,
@@ -32,16 +44,23 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
     categoriesRes,
   ] = await Promise.all([
     supabase.from('products').select('id, is_published, stock_quantity, category_id'),
-    supabase.from('order_enquiries').select('id, status, estimated_total, created_at'),
+    supabase
+      .from('order_enquiries')
+      .select('id, status, payment_status, estimated_total, paid_at, dispatched_at, created_at')
+      .eq('payment_status', 'paid'),
     supabase.from('reviews').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase
       .from('appointments')
       .select('id, appointment_date, status')
-      .gte('appointment_date', today)
+      .gte('appointment_date', todayIST)
       .in('status', ['pending', 'confirmed']),
     supabase
       .from('order_enquiries')
-      .select('id, order_reference, customer_name, customer_mobile, estimated_total, status, created_at')
+      .select(
+        'id, order_reference, customer_name, customer_mobile, estimated_total, status, payment_status, payment_method, razorpay_payment_id, paid_at, dispatched_at, created_at'
+      )
+      .eq('payment_status', 'paid')
+      .order('paid_at', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
       .limit(8),
     supabase.from('categories').select('id, name'),
@@ -56,8 +75,12 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
   const draftProducts = totalProducts - publishedProducts;
   const lowStockProducts = products.filter((p) => p.stock_quantity <= 5).length;
 
-  const newOrderEnquiries = orders.filter((o) => o.status === 'new').length;
-  const pendingConfirmations = orders.filter((o) => o.status === 'new' || o.status === 'contacted').length;
+  const todayOrders = orders.filter((o) => toISTDateKey(o.paid_at || o.created_at) === todayIST);
+  const pendingOrders = orders.filter((o) =>
+    ['pending', 'confirmed', 'new', 'contacted'].includes(o.status)
+  );
+  const dispatchedOrders = orders.filter((o) => o.status === 'dispatched');
+  const todayRevenue = todayOrders.reduce((sum, o) => sum + Number(o.estimated_total || 0), 0);
 
   const categoryBreakdown = categories.map((cat) => ({
     name: cat.name,
@@ -72,8 +95,10 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
         publishedProducts,
         draftProducts,
         lowStockProducts,
-        newOrderEnquiries,
-        pendingConfirmations,
+        todayOrdersCount: todayOrders.length,
+        pendingOrdersCount: pendingOrders.length,
+        dispatchedOrdersCount: dispatchedOrders.length,
+        todayRevenue,
         pendingReviews: pendingReviewsRes.count || 0,
         upcomingAppointments: (appointmentsRes.data || []).length,
       },
@@ -577,13 +602,15 @@ export const adminUpsertLensCoating = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
-// Order Enquiries
+// Paid & Confirmed Orders (Only orders with verified payment appear in Admin)
 export const adminListOrderEnquiries = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const { status } = req.query;
   let query = supabase
     .from('order_enquiries')
     .select('*, order_enquiry_items(*)')
+    .eq('payment_status', 'paid')
+    .order('paid_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false });
 
   if (status && status !== 'all') {
@@ -597,16 +624,30 @@ export const adminListOrderEnquiries = asyncHandler(async (req, res) => {
 
 export const adminUpdateOrderEnquiry = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
-  const { status, adminNotes } = req.body;
+  const { status, adminNotes, trackingDetails } = req.body;
+  const allowedStatuses = new Set(['pending', 'confirmed', 'dispatched', 'cancelled']);
+
   const updates = {};
-  if (status) updates.status = status;
+  if (status !== undefined) {
+    if (!allowedStatuses.has(status)) {
+      throw new AppError('Invalid order status value.', 400, 'VALIDATION_ERROR');
+    }
+    updates.status = status;
+    if (status === 'dispatched') {
+      updates.dispatched_at = new Date().toISOString();
+    } else if (status === 'pending' || status === 'confirmed') {
+      updates.dispatched_at = null;
+    }
+  }
   if (adminNotes !== undefined) updates.admin_notes = adminNotes;
+  if (trackingDetails !== undefined) updates.tracking_details = trackingDetails;
 
   const { data, error } = await supabase
     .from('order_enquiries')
     .update(updates)
     .eq('id', req.params.id)
-    .select('*')
+    .eq('payment_status', 'paid')
+    .select('*, order_enquiry_items(*)')
     .single();
 
   if (error) throw new AppError(error.message, 400, 'ORDER_UPDATE_FAILED');

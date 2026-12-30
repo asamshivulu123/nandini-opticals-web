@@ -124,14 +124,14 @@ export default function Cart() {
             <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-6 space-y-4">
               <h2 className="text-lg font-semibold text-[#14213D]">Order Summary</h2>
               <div className="flex justify-between text-base font-bold text-[#14213D]">
-                <span>Estimated Total</span>
+                <span>Total Payable</span>
                 <span>{formatINR(estimatedTotal)}</span>
               </div>
               <p className="text-xs text-[#4B5563]">
-                Continue to review your customer details and submit your order directly to Nandini Opticals on WhatsApp (+91 8142772048).
+                Proceed to enter delivery details and complete your payment securely via Razorpay for instant order confirmation.
               </p>
               <Button variant="gold" onClick={() => navigate('/checkout')} className="w-full">
-                Continue to WhatsApp Order
+                Proceed to Checkout
               </Button>
               <Link to="/products" className="block text-center text-sm font-medium text-[#14213D] hover:underline">
                 Continue Shopping

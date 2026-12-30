@@ -24,4 +24,6 @@ export const runtimeConfig = {
     runtime.clerkPublishableKey || import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '',
   whatsappDigits:
     runtime.whatsappDigits || import.meta.env.VITE_WHATSAPP_DIGITS || '918142772048',
+  razorpayKeyId:
+    runtime.razorpayKeyId || import.meta.env.VITE_RAZORPAY_KEY_ID || '',
 };

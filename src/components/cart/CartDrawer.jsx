@@ -63,7 +63,7 @@ export function CartDrawer() {
               {!isAuthenticated ? (
                 <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-6 text-center space-y-3">
                   <p className="text-sm text-[#4B5563]">
-                    Please sign in to save frames, customize lenses, and place your order via WhatsApp.
+                    Please sign in to save frames, customize lenses, and place your order online.
                   </p>
                   <Button onClick={() => goTo('/sign-in')} className="w-full">
                     Sign In to Continue
@@ -163,15 +163,15 @@ export function CartDrawer() {
             {isAuthenticated && items.length > 0 && (
               <div className="border-t border-[#E5E7EB] bg-[#F7F8FA] p-6 space-y-4">
                 <div className="flex items-center justify-between text-base font-semibold text-[#14213D]">
-                  <span>Estimated Total</span>
+                  <span>Total Payable</span>
                   <span>{formatINR(estimatedTotal)}</span>
                 </div>
                 <p className="text-xs text-[#4B5563]">
-                  All bookings are redirected to WhatsApp and our team will contact you soon. This is not the final price — our team will get back to you soon.
+                  Pay securely online via Razorpay (UPI, Cards, Netbanking) for instant order confirmation.
                 </p>
                 <div className="grid grid-cols-1 gap-2">
                   <Button variant="gold" onClick={() => goTo('/checkout')} className="w-full">
-                    Continue to WhatsApp Order
+                    Proceed to Checkout
                   </Button>
                   <Button variant="outline" onClick={() => goTo('/cart')} className="w-full">
                     View Full Cart

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
 import {
@@ -10,9 +11,14 @@ import {
   isHighPowerPrescription,
   manualPrescriptionSchema,
   parseInstagramReelUrl,
+  verifyRazorpayPaymentSchema,
 } from '../shared/index.js';
 import app from '../server/app.js';
 import { requireAdmin } from '../server/middleware/auth.js';
+import {
+  verifyRazorpaySignature,
+  verifyRazorpayWebhookSignature,
+} from '../server/services/razorpayService.js';
 import { importSupabaseCustomerData } from '../server/services/userSyncService.js';
 import { clearAllCache, getCached, invalidateCachePrefix, setCached } from '../server/utils/cache.js';
 
@@ -359,4 +365,87 @@ test('isHighPowerPrescription detects SPH outside [-6, +6] and CYL outside [-2, 
   assert.equal(isHighPowerPrescription({ sph: 0, cyl: 0 }, { sph: -6.25, cyl: 0 }), true);
   assert.equal(isHighPowerPrescription({ sph: 0, cyl: 2.25 }, { sph: 0, cyl: 0 }), true);
   assert.equal(isHighPowerPrescription({ sph: 0, cyl: 0 }, { sph: 0, cyl: -2.25 }), true);
+});
+
+test('verifyRazorpaySignature and verifyRazorpayWebhookSignature validate HMAC-SHA256 signatures accurately', () => {
+  const secret = 'rzp_test_secret_12345';
+  const orderId = 'order_Test123456';
+  const paymentId = 'pay_Test654321';
+  const validSignature = crypto
+    .createHmac('sha256', secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
+
+  assert.equal(
+    verifyRazorpaySignature({
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+      razorpaySignature: validSignature,
+      keySecret: secret,
+    }),
+    true
+  );
+
+  assert.equal(
+    verifyRazorpaySignature({
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+      razorpaySignature: 'tampered_signature',
+      keySecret: secret,
+    }),
+    false
+  );
+
+  const webhookSecret = 'whsec_test_999';
+  const rawPayload = JSON.stringify({ event: 'payment.captured', payload: {} });
+  const webhookSig = crypto.createHmac('sha256', webhookSecret).update(rawPayload).digest('hex');
+  assert.equal(verifyRazorpayWebhookSignature(rawPayload, webhookSig, webhookSecret), true);
+  assert.equal(verifyRazorpayWebhookSignature(rawPayload, 'bad_sig', webhookSecret), false);
+});
+
+test('verifyRazorpayPaymentSchema requires order, payment, and signature fields', () => {
+  assert.equal(
+    verifyRazorpayPaymentSchema.safeParse({
+      razorpayOrderId: 'order_123',
+      razorpayPaymentId: 'pay_456',
+      razorpaySignature: 'sig_789',
+      fromCart: true,
+    }).success,
+    true
+  );
+
+  assert.equal(
+    verifyRazorpayPaymentSchema.safeParse({
+      razorpayOrderId: 'order_123',
+      razorpayPaymentId: '',
+      razorpaySignature: 'sig_789',
+    }).success,
+    false
+  );
+});
+
+test('Razorpay payment and customer order endpoints require authentication', async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+
+  try {
+    const createOrderRes = await fetch(
+      `http://127.0.0.1:${port}/api/v1/payments/razorpay/create-order`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+    );
+    assert.ok(createOrderRes.status === 401 || createOrderRes.status === 503);
+
+    const verifyRes = await fetch(`http://127.0.0.1:${port}/api/v1/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.ok(verifyRes.status === 401 || verifyRes.status === 503);
+
+    const ordersRes = await fetch(`http://127.0.0.1:${port}/api/v1/orders`);
+    assert.ok(ordersRes.status === 401 || ordersRes.status === 503);
+  } finally {
+    server.close();
+  }
 });

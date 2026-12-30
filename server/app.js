@@ -60,7 +60,16 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: '1mb' }));
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      if (req.originalUrl?.includes('/payments/razorpay/webhook')) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 if (env.nodeEnv !== 'test') {
@@ -106,6 +115,8 @@ app.get('/runtime-config.js', (req, res) => {
         ? env.clerkPublishableKey
         : '',
     whatsappDigits: env.whatsappDigits || '918142772048',
+    razorpayKeyId:
+      env.razorpayKeyId && !env.razorpayKeyId.includes('your-key-id') ? env.razorpayKeyId : '',
     heroImageUrl: cachedSite?.sections?.hero?.content?.heroImageUrl || '',
   };
 

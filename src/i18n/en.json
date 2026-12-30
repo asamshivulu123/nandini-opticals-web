@@ -33,8 +33,8 @@
     "trust2Desc": "One-on-one frame selection, lens guidance, and attentive vision checks.",
     "trust3Title": "Quality Eyewear Collections",
     "trust3Desc": "Curated frames and durable optical lenses chosen for comfort and clarity.",
-    "trust4Title": "Direct WhatsApp Assistance",
-    "trust4Desc": "Every order is personally verified and confirmed by our store owner on WhatsApp.",
+    "trust4Title": "Secure Razorpay Checkout",
+    "trust4Desc": "Instant online payment confirmation via UPI, Cards, and Netbanking.",
     "reviewsHeading": "What Our Customers Say",
     "viewAllReviews": "View All Reviews",
     "noReviewsYet": "Customer reviews approved by our store will appear here.",
@@ -102,10 +102,10 @@
     "step2": "Prescription",
     "step3": "Lens Type",
     "step4": "Your Details",
-    "step5": "Review Order",
-    "step6": "WhatsApp Order",
-    "placeOrderWhatsApp": "Place Order via WhatsApp",
-    "whatsappNotice": "Your order is NOT confirmed until our store owner verifies and replies on WhatsApp (+91 8142772048)."
+    "step5": "Review & Pay",
+    "step6": "Order Confirmed",
+    "placeOrderWhatsApp": "Pay Now with Razorpay",
+    "whatsappNotice": "Your order will be confirmed immediately and sent to our Sircilla store team as soon as your Razorpay payment succeeds."
   },
   "common": {
     "next": "Continue",

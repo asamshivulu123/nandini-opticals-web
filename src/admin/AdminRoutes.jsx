@@ -46,7 +46,8 @@ export default function AdminRoutes() {
               </ProtectedAdminRoute>
             }
           >
-            <Route index element={<Dashboard />} />
+            <Route index element={<Orders />} />
+            <Route path="dashboard" element={<Dashboard />} />
             <Route path="products" element={<Products />} />
             <Route path="categories" element={<Categories />} />
             <Route path="lens-options" element={<LensOptions />} />
