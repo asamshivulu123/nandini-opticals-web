@@ -77,6 +77,8 @@ app.use(
           'wss://*.supabase.co',
           'https://*.clerk.accounts.dev',
           'https://*.clerk.com',
+          'https://*.clerk.com:*',
+          'https://clerk-telemetry.com',
           'https://clerk.nandinioptical.com',
           'https://api.razorpay.com',
           'https://checkout.razorpay.com',
