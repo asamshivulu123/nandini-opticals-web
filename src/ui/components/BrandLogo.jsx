@@ -94,7 +94,7 @@ export function BrandLogo({
               style={{ color: isDark ? accentColor : secondaryTextColor }}
               className="mt-1 text-[11px] font-medium uppercase tracking-[0.18em]"
             >
-              Since 2000 · Sircilla
+              Since 2001 · Sircilla
             </span>
           )}
         </div>

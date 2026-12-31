@@ -44,7 +44,7 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist, p
           {currentImg ? (
             <img
               src={currentImg}
-              alt={product.name}
+              alt={`${product.name}${product.frame_shape ? ` ${product.frame_shape}` : ''}${product.frame_color ? ` ${product.frame_color}` : ''} eyewear frame`}
               loading={priority ? 'eager' : 'lazy'}
               fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"

@@ -5,7 +5,7 @@ import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 
 export default function ForgotPassword() {
-  useDocumentTitle('Reset Password');
+  useDocumentTitle('Reset Password', 'Password recovery for your Nandini Opticals account.', { noindex: true });
 
   return (
     <PageTransition className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-12">

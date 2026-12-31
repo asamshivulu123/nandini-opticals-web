@@ -14,7 +14,7 @@ export default function Cart() {
   const { items, estimatedTotal, updateItemQuantity, removeItem } = useCart();
   const [cartError, setCartError] = React.useState('');
 
-  useDocumentTitle('Shopping Cart');
+  useDocumentTitle('Shopping Cart', 'Review your customized eyewear cart.', { noindex: true });
 
   const handleQtyChange = async (itemId, nextQty) => {
     setCartError('');

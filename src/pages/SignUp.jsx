@@ -28,7 +28,7 @@ const clerkAppearance = {
 export default function SignUp() {
   const location = useLocation();
   const { isAuthenticated, loading, isClerkConfigured } = useAuth();
-  useDocumentTitle('Sign Up');
+  useDocumentTitle('Sign Up', 'Create a Nandini Opticals customer account.', { noindex: true });
 
   const redirectTo = location.state?.from || '/';
 

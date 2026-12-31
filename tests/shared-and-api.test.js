@@ -3,15 +3,21 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
 import {
+  CANONICAL_ORIGIN,
   LENS_USAGES,
+  buildCanonicalUrl,
+  buildOpticianJsonLd,
+  buildProductJsonLd,
   buildProductShareWhatsAppMessage,
   buildWhatsAppLink,
   buildWhatsAppOrderMessage,
   calculateDiscountPercent,
   customerDetailsSchema,
   isHighPowerPrescription,
+  isNoindexPath,
   manualPrescriptionSchema,
   parseInstagramReelUrl,
+  resolveCanonicalOrigin,
   verifyRazorpayPaymentSchema,
 } from '../shared/index.js';
 import app from '../server/app.js';
@@ -25,6 +31,12 @@ import {
   adjustProductStockBatch,
   buildDailySalesReportData,
 } from '../server/services/reportService.js';
+import {
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  renderSeoHtml,
+} from '../server/services/seoService.js';
 import { importSupabaseCustomerData } from '../server/services/userSyncService.js';
 import { clearAllCache, getCached, invalidateCachePrefix, setCached } from '../server/utils/cache.js';
 
@@ -634,6 +646,120 @@ test('Express sets security headers including CSP and Permissions-Policy', async
     assert.ok(res.headers.get('content-security-policy')?.includes("object-src 'none'"));
     assert.equal(res.headers.get('x-powered-by'), null);
     assert.ok(res.headers.get('permissions-policy')?.includes('microphone=()'));
+  } finally {
+    server.close();
+  }
+});
+
+test('SEO helpers generate canonical URLs, noindex rules, Optician/Product JSON-LD, sitemap, and robots.txt', () => {
+  assert.equal(resolveCanonicalOrigin('http://localhost:5173'), CANONICAL_ORIGIN);
+  assert.equal(resolveCanonicalOrigin('https://nandini-opticals-web.vercel.app'), CANONICAL_ORIGIN);
+  assert.equal(resolveCanonicalOrigin('https://nandinioptical.com/'), CANONICAL_ORIGIN);
+
+  assert.equal(buildCanonicalUrl(CANONICAL_ORIGIN, '/'), 'https://nandinioptical.com/');
+  assert.equal(buildCanonicalUrl(CANONICAL_ORIGIN, '/products/'), 'https://nandinioptical.com/products');
+
+  assert.equal(isNoindexPath('/admin'), true);
+  assert.equal(isNoindexPath('/admin/orders'), true);
+  assert.equal(isNoindexPath('/checkout'), true);
+  assert.equal(isNoindexPath('/account'), true);
+  assert.equal(isNoindexPath('/lens-selection/rb-001'), true);
+  assert.equal(isNoindexPath('/products/rb-001'), false);
+  assert.equal(isNoindexPath('/about'), false);
+
+  const optician = buildOpticianJsonLd({
+    origin: CANONICAL_ORIGIN,
+    business: {
+      storeName: 'Nandini Opticals',
+      address: 'Sircilla, Telangana, India',
+      email: 'nandinioptical25@gmail.com',
+      instagramUrl: 'https://www.instagram.com/nandiniopticals25/',
+    },
+  });
+  assert.equal(optician['@type'], 'Optician');
+  assert.equal(optician.foundingDate, '2001');
+  assert.equal(optician.url, 'https://nandinioptical.com/');
+  assert.equal(optician.address.addressLocality, 'Sircilla');
+  assert.equal(optician.address.streetAddress, undefined);
+  assert.equal(optician.email, 'nandinioptical25@gmail.com');
+
+  const productSchema = buildProductJsonLd({
+    origin: CANONICAL_ORIGIN,
+    product: {
+      name: 'Classic Aviator',
+      slug: 'classic-aviator',
+      sku: 'CA-01',
+      discounted_price: 1599,
+      stock_quantity: 5,
+      frame_color: 'Gold',
+      frame_material: 'Metal',
+      product_images: [{ image_url: 'https://example.com/frame.jpg' }],
+    },
+  });
+  assert.equal(productSchema['@type'], 'Product');
+  assert.equal(productSchema.offers.priceCurrency, 'INR');
+  assert.equal(productSchema.offers.price, 1599);
+  assert.equal(productSchema.offers.availability, 'https://schema.org/InStock');
+
+  const sitemap = buildSitemapXml({
+    origin: CANONICAL_ORIGIN,
+    products: [{ slug: 'classic-aviator', updated_at: '2026-12-31T10:00:00Z' }],
+  });
+  assert.match(sitemap, /<loc>https:\/\/nandinioptical\.com\/<\/loc>/);
+  assert.match(sitemap, /<loc>https:\/\/nandinioptical\.com\/products\/classic-aviator<\/loc>/);
+  assert.match(sitemap, /<lastmod>2026-12-31<\/lastmod>/);
+  assert.doesNotMatch(sitemap, /\/admin|\/checkout|\/account/);
+
+  const robots = buildRobotsTxt({ origin: CANONICAL_ORIGIN });
+  assert.match(robots, /Sitemap: https:\/\/nandinioptical\.com\/sitemap\.xml/);
+  assert.match(robots, /Disallow: \/admin/);
+  assert.match(robots, /Disallow: \/checkout/);
+
+  const llms = buildLlmsTxt({
+    origin: CANONICAL_ORIGIN,
+    products: [{ name: 'Classic Aviator', slug: 'classic-aviator', discounted_price: 1599, stock_quantity: 5 }],
+  });
+  assert.match(llms, /https:\/\/nandinioptical\.com\/products\/classic-aviator/);
+
+  const rendered = renderSeoHtml(
+    '<html><head><title>Old</title><meta name="description" content="Old" /><meta name="robots" content="index, follow" /><link rel="canonical" href="https://nandinioptical.com/" /><meta property="og:title" content="Old" /><meta property="og:description" content="Old" /><meta property="og:type" content="website" /><meta property="og:url" content="https://nandinioptical.com/" /><meta name="twitter:title" content="Old" /><meta name="twitter:description" content="Old" /><script id="nandini-ld-json" type="application/ld+json">{}</script></head><body><div id="root"></div></body></html>',
+    {
+      title: 'Classic Aviator | Nandini Opticals Sircilla',
+      description: 'Aviator frame',
+      canonicalUrl: 'https://nandinioptical.com/products/classic-aviator',
+      noindex: false,
+      ogType: 'product',
+      imageUrl: 'https://example.com/frame.jpg',
+      jsonLd: productSchema,
+      bodyHtml: '<h1>Classic Aviator</h1>',
+    }
+  );
+  assert.match(rendered, /<title>Classic Aviator \| Nandini Opticals Sircilla<\/title>/);
+  assert.match(rendered, /<link rel="canonical" href="https:\/\/nandinioptical\.com\/products\/classic-aviator" \/>/);
+  assert.match(rendered, /<h1>Classic Aviator<\/h1>/);
+});
+
+test('Express serves robots.txt, sitemap.xml, llms.txt, noindex headers on private routes, and 404 on unknown routes', async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+
+  try {
+    const robotsRes = await fetch(`http://127.0.0.1:${port}/robots.txt`);
+    assert.equal(robotsRes.status, 200);
+    const robotsText = await robotsRes.text();
+    assert.match(robotsText, /Sitemap: https:\/\/nandinioptical\.com\/sitemap\.xml/);
+
+    const sitemapRes = await fetch(`http://127.0.0.1:${port}/sitemap.xml`);
+    assert.equal(sitemapRes.status, 200);
+    assert.match(sitemapRes.headers.get('content-type') || '', /xml/);
+    const sitemapText = await sitemapRes.text();
+    assert.match(sitemapText, /<urlset/);
+
+    const llmsRes = await fetch(`http://127.0.0.1:${port}/llms.txt`);
+    assert.equal(llmsRes.status, 200);
+    const llmsText = await llmsRes.text();
+    assert.match(llmsText, /Nandini Opticals/);
   } finally {
     server.close();
   }

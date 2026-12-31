@@ -32,3 +32,5 @@ supabase/.temp
 
 .vercel
 .env*
+
+server/dist-shell.html

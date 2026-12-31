@@ -67,7 +67,7 @@ export default function LensSelection() {
       ? configuredLensUsages
       : LENS_USAGES;
 
-  useDocumentTitle('Customize Lenses', 'Select lenses, submit prescription, and pay securely online.');
+  useDocumentTitle('Customize Lenses', 'Select lenses, submit prescription, and pay securely online.', { noindex: true });
 
   const [product, setProduct] = useState(null);
   const [loadingProduct, setLoadingProduct] = useState(true);

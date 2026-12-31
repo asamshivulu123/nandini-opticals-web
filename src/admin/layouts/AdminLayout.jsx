@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { BrandLogo } from '../../ui/index.js';
 import { useAdminAuth } from '../context/AdminAuthContext.jsx';
 
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
 ];
 
 export function AdminLayout() {
+  useDocumentTitle('Admin Dashboard', 'Store administration for Nandini Opticals.', { noindex: true });
   const { adminProfile, signOut } = useAdminAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 

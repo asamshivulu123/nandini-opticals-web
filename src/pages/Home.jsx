@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import {
+  CANONICAL_ORIGIN,
+  PUBLIC_ROUTE_META,
+  buildOpticianJsonLd,
+  buildWebSiteJsonLd,
+} from '../../shared/index.js';
 import { Autoplay, Navigation, Pagination } from 'swiper/modules';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
@@ -44,7 +50,26 @@ export default function Home() {
   const { isAuthenticated, profile } = useAuth();
   const { settings, sections, categories, exploreReels, realtimeTick } = useSite();
 
-  useDocumentTitle('Home', 'Nandini Opticals in Sircilla, Telangana (Since 2000).');
+  const homeMeta = PUBLIC_ROUTE_META['/'];
+  const homeHeroImage = sections.hero?.content?.heroImageUrl || '';
+  const homeJsonLd = React.useMemo(
+    () => [
+      buildOpticianJsonLd({
+        origin: CANONICAL_ORIGIN,
+        business: settings.business,
+        imageUrl: homeHeroImage,
+      }),
+      buildWebSiteJsonLd({ origin: CANONICAL_ORIGIN }),
+    ],
+    [settings.business, homeHeroImage]
+  );
+
+  useDocumentTitle('Home', homeMeta.description, {
+    fullTitle: homeMeta.title,
+    canonicalPath: '/',
+    imageUrl: homeHeroImage,
+    jsonLd: homeJsonLd,
+  });
 
   const cachedHome = React.useMemo(() => readHomeCache(), []);
   const [featuredProducts, setFeaturedProducts] = useState(() => cachedHome?.featuredProducts || []);
@@ -270,7 +295,7 @@ export default function Home() {
                     <Glasses size={38} className="text-[#C9A227]" />
                   </div>
                   <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[#C9A227]">
-                    Nandini Opticals · Since 2000
+                    Nandini Opticals · Since 2001
                   </p>
                   <p className="mt-2 max-w-sm text-lg font-medium text-slate-100">
                     Precision Optical Frames &amp; Custom Lenses in Sircilla
@@ -283,7 +308,7 @@ export default function Home() {
 
               <div className="absolute bottom-4 left-4 rounded-[12px] border border-[#E5E7EB] bg-white/95 px-4 py-2.5 backdrop-blur-xs shadow-sm">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C9A227]">
-                  Since 2000
+                  Since 2001
                 </p>
                 <p className="text-xs font-semibold text-[#14213D]">
                   Sircilla, Telangana
@@ -599,13 +624,13 @@ export default function Home() {
           </div>
 
           <div className="lg:col-span-6 space-y-5">
-            <Badge tone="navy">Since 2000 · 25+ Years</Badge>
+            <Badge tone="navy">Since 2001 · 25+ Years</Badge>
             <h2 className="text-2xl font-bold text-[#14213D] sm:text-3xl">
               {t('home.aboutHeading')}
             </h2>
             <p className="text-base leading-relaxed text-[#4B5563]">
               {(isTe ? aboutSection.content?.storyTe : aboutSection.content?.story) ||
-                'Established in 2000 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably with personalized optical care.'}
+                'Established in 2001 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably with personalized optical care.'}
             </p>
             <Link to="/about" className="inline-block">
               <Button>{t('home.knowMoreAboutUs')}</Button>

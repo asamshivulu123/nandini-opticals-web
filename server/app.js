@@ -7,17 +7,36 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import { BUSINESS_INFO, resolveCanonicalOrigin } from '../shared/index.js';
 import { isClerkConfigured } from './config/clerk.js';
 import { env } from './config/env.js';
-import { getSupabaseAdmin, isSupabaseConfigured } from './config/supabase.js';
+import { isSupabaseConfigured } from './config/supabase.js';
 import { loadSiteSettingsData } from './controllers/publicController.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import apiV1Routes from './routes/index.js';
+import {
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  listPublishedProductsForSeo,
+  renderSeoHtml,
+  resolvePageSeo,
+} from './services/seoService.js';
 import { getCached } from './utils/cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../dist');
-const publicDir = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : null;
+const distIndexPath = path.resolve(__dirname, '../dist/index.html');
+const vercelShellPath = path.resolve(__dirname, 'dist-shell.html');
+const publicDir = fs.existsSync(distDir) ? distDir : null;
+
+function getHtmlShellPath() {
+  if (fs.existsSync(distIndexPath)) return distIndexPath;
+  if (fs.existsSync(vercelShellPath)) return vercelShellPath;
+  return null;
+}
+
+const hasFrontendShell = Boolean(getHtmlShellPath());
 
 const app = express();
 
@@ -44,6 +63,8 @@ app.use(
           'https://checkout.razorpay.com',
           'https://*.clerk.accounts.dev',
           'https://*.clerk.com',
+          'https://clerk.nandinioptical.com',
+          'https://challenges.cloudflare.com',
         ],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
@@ -56,6 +77,7 @@ app.use(
           'wss://*.supabase.co',
           'https://*.clerk.accounts.dev',
           'https://*.clerk.com',
+          'https://clerk.nandinioptical.com',
           'https://api.razorpay.com',
           'https://checkout.razorpay.com',
           'https://lumberjack.razorpay.com',
@@ -71,9 +93,12 @@ app.use(
           'https://maps.google.com',
           'https://*.clerk.accounts.dev',
           'https://*.clerk.com',
+          'https://clerk.nandinioptical.com',
+          'https://challenges.cloudflare.com',
         ],
       },
     },
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   })
@@ -161,7 +186,7 @@ app.get('/health', (req, res) => {
     service: 'nandini-opticals-backend',
     supabaseConfigured: isSupabaseConfigured(),
     clerkConfigured: isClerkConfigured(),
-    frontendBundled: Boolean(publicDir),
+    frontendBundled: hasFrontendShell,
     timestamp: new Date().toISOString(),
   });
 });
@@ -191,37 +216,31 @@ app.get('/runtime-config.js', (req, res) => {
   res.send(`window.__NANDINI_CONFIG__ = ${JSON.stringify(publicConfig)};`);
 });
 
+app.get('/robots.txt', (req, res) => {
+  const origin = resolveCanonicalOrigin(env.siteUrl);
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(buildRobotsTxt({ origin }));
+});
+
+app.get('/llms.txt', async (req, res) => {
+  const origin = resolveCanonicalOrigin(env.siteUrl);
+  const [siteData, products] = await Promise.all([
+    loadSiteSettingsData().catch(() => ({ settings: {} })),
+    listPublishedProductsForSeo(),
+  ]);
+  const business = { ...BUSINESS_INFO, ...(siteData?.settings?.business || {}) };
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+  res.send(buildLlmsTxt({ origin, business, products }));
+});
+
 app.get('/sitemap.xml', async (req, res) => {
-  const fallbackHost = req.get('host') ? `${req.protocol}://${req.get('host')}` : 'http://localhost:5000';
-  const baseUrl = (env.siteUrl || fallbackHost).replace(/\/$/, '');
-  const staticUrls = ['/', '/products', '/reviews', '/about', '/explore', '/book-eye-test', '/contact'];
-  let productUrls = [];
-
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = getSupabaseAdmin();
-      const { data } = await supabase
-        .from('products')
-        .select('slug, updated_at')
-        .eq('is_published', true);
-      productUrls = (data || []).map((p) => ({
-        loc: `${baseUrl}/products/${p.slug}`,
-        lastmod: p.updated_at?.slice(0, 10),
-      }));
-    } catch {
-      // Fallback to static URLs
-    }
-  }
-
-  const xmlEntries = [
-    ...staticUrls.map((u) => `<url><loc>${baseUrl}${u}</loc></url>`),
-    ...productUrls.map(
-      (p) => `<url><loc>${p.loc}</loc>${p.lastmod ? `<lastmod>${p.lastmod}</lastmod>` : ''}</url>`
-    ),
-  ].join('');
-
-  res.header('Content-Type', 'application/xml');
-  res.send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${xmlEntries}</urlset>`);
+  const origin = resolveCanonicalOrigin(env.siteUrl);
+  const products = await listPublishedProductsForSeo();
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+  res.send(buildSitemapXml({ origin, products }));
 });
 
 app.use('/api/v1', apiV1Routes);
@@ -240,12 +259,32 @@ if (publicDir) {
       },
     })
   );
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api')) return next();
-    res.setHeader('Cache-Control', 'no-cache');
-    return res.sendFile(path.join(publicDir, 'index.html'));
-  });
 }
+
+app.get('*', async (req, res, next) => {
+  if (req.path.startsWith('/api')) return next();
+  const shellPath = getHtmlShellPath();
+  if (!shellPath) return next();
+
+  try {
+    const templateHtml = fs.readFileSync(shellPath, 'utf8');
+    const seo = await resolvePageSeo({ pathname: req.path, siteUrl: env.siteUrl });
+    const html = renderSeoHtml(templateHtml, seo);
+
+    if (seo.noindex || seo.status >= 400) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-store');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    }
+
+    res.type('text/html; charset=utf-8');
+    return res.status(seo.status).send(html);
+  } catch {
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.sendFile(shellPath);
+  }
+});
 
 app.use(notFoundHandler);
 app.use(errorHandler);

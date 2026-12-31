@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Lock } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { BrandLogo, Button } from '../../ui/index.js';
 import { useAdminAuth } from '../context/AdminAuthContext.jsx';
 import { isSupabaseReady } from '../services/supabase.js';
 
 export default function Login() {
+  useDocumentTitle('Admin Login', 'Administrator login for Nandini Opticals.', { noindex: true });
   const { isAdminAuthenticated, loading, authError, signIn } = useAdminAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

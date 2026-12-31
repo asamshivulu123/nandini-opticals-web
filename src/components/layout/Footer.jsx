@@ -21,7 +21,7 @@ export function Footer() {
             <BrandLogo variant="dark" size="md" />
             <p className="text-sm leading-relaxed text-slate-300">
               {biz.footerDescription ||
-                'Serving Sircilla with precision eyewear, personalized lenses, and attentive eye care since 2000.'}
+                'Serving Sircilla with precision eyewear, personalized lenses, and attentive eye care since 2001.'}
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <a
@@ -156,7 +156,7 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 pb-8 sm:pb-6 text-xs text-slate-400 sm:flex-row sm:pr-36">
           <p>
-            © {new Date().getFullYear()} Nandini Opticals, Sircilla. Established 2000. All rights
+            © {new Date().getFullYear()} Nandini Opticals, Sircilla. Established 2001. All rights
             reserved.
           </p>
           <div className="flex items-center gap-5">

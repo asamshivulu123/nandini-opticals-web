@@ -3,7 +3,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronRight, Glasses, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DEFAULT_FRAME_SHAPES } from '../../shared/index.js';
+import {
+  CANONICAL_ORIGIN,
+  DEFAULT_FRAME_SHAPES,
+  PUBLIC_ROUTE_META,
+  buildBreadcrumbJsonLd,
+} from '../../shared/index.js';
 import { Button, EmptyState, ProductCardSkeleton } from '../ui/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { ProductCard } from '../components/products/ProductCard.jsx';
@@ -18,7 +23,24 @@ export default function Products() {
   const { categories, realtimeTick } = useSite();
   const { isAuthenticated, customerData } = useAuth();
 
-  useDocumentTitle('Frames & Sunglasses', 'Explore optical frames, eyeglasses, and sunglasses at Nandini Opticals, Sircilla.');
+  const productsMeta = PUBLIC_ROUTE_META['/products'];
+  const productsJsonLd = useMemo(
+    () =>
+      buildBreadcrumbJsonLd({
+        origin: CANONICAL_ORIGIN,
+        items: [
+          { name: 'Home', path: '/' },
+          { name: 'Products', path: '/products' },
+        ],
+      }),
+    []
+  );
+
+  useDocumentTitle('Frames & Sunglasses', productsMeta.description, {
+    fullTitle: productsMeta.title,
+    canonicalPath: '/products',
+    jsonLd: productsJsonLd,
+  });
 
   const [products, setProducts] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 });

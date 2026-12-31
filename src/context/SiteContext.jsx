@@ -23,12 +23,12 @@ const DEFAULT_SETTINGS = {
     googleMapsUrl: '',
     googleMapsEmbedUrl: '',
     footerDescription:
-      'Serving Sircilla with precision eyewear, personalized lenses, and attentive eye care since 2000.',
+      'Serving Sircilla with precision eyewear, personalized lenses, and attentive eye care since 2001.',
   },
   announcement: {
     enabled: true,
-    text: 'Since 2000 | 25+ Years of Trusted Eye Care in Sircilla',
-    textTe: '2000 నుండి | సిరిసిల్లలో 25+ సంవత్సరాల నమ్మకమైన కంటి సంరక్షణ',
+    text: 'Since 2001 | 25+ Years of Trusted Eye Care in Sircilla',
+    textTe: '2001 నుండి | సిరిసిల్లలో 25+ సంవత్సరాల నమ్మకమైన కంటి సంరక్షణ',
   },
   festival_banner: { enabled: false },
   explore_reels: { items: [] },

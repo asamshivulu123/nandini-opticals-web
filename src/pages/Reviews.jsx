@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, MessageSquarePlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PUBLIC_ROUTE_META } from '../../shared/index.js';
 import { Badge, Button, EmptyState, StarRating } from '../ui/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -9,7 +10,11 @@ import { api } from '../services/api.js';
 
 export default function Reviews() {
   const { isAuthenticated, profile } = useAuth();
-  useDocumentTitle('Customer Reviews', 'Verified customer reviews for Nandini Opticals, Sircilla.');
+  const reviewsMeta = PUBLIC_ROUTE_META['/reviews'];
+  useDocumentTitle('Customer Reviews', reviewsMeta.description, {
+    fullTitle: reviewsMeta.title,
+    canonicalPath: '/reviews',
+  });
 
   const [reviews, setReviews] = useState([]);
   const [stats, setStats] = useState({

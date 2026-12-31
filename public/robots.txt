@@ -1,7 +1,14 @@
 User-agent: *
 Allow: /
+Allow: /assets/
+Disallow: /admin
 Disallow: /account
 Disallow: /cart
 Disallow: /checkout
 Disallow: /lens-selection
-Sitemap: /sitemap.xml
+Disallow: /sign-in
+Disallow: /sign-up
+Disallow: /forgot-password
+Disallow: /sso-callback
+Disallow: /api/
+Sitemap: https://nandinioptical.com/sitemap.xml

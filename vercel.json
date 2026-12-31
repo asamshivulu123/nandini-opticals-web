@@ -1,13 +1,42 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "nandini-opticals-web\\.vercel\\.app" }],
+      "destination": "https://nandinioptical.com/",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "nandini-opticals-web\\.vercel\\.app" }],
+      "destination": "https://nandinioptical.com/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "nandini-opticals-web-intravues-projects\\.vercel\\.app" }],
+      "destination": "https://nandinioptical.com/",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "nandini-opticals-web-intravues-projects\\.vercel\\.app" }],
+      "destination": "https://nandinioptical.com/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
+    { "source": "/", "destination": "/api?__vercel_path=/" },
     { "source": "/api", "destination": "/api?__vercel_path=/api" },
     { "source": "/api/(.*)", "destination": "/api?__vercel_path=/api/$1" },
     { "source": "/health", "destination": "/api?__vercel_path=/health" },
     { "source": "/sitemap.xml", "destination": "/api?__vercel_path=/sitemap.xml" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/robots.txt", "destination": "/api?__vercel_path=/robots.txt" },
+    { "source": "/llms.txt", "destination": "/api?__vercel_path=/llms.txt" },
+    { "source": "/(.*)", "destination": "/api?__vercel_path=/$1" }
   ]
 }

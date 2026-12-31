@@ -7,7 +7,7 @@ import { prepareImageForUpload } from '../utils/imageUpload.js';
 export default function Content() {
   const [announcement, setAnnouncement] = useState({ enabled: true, text: '', textTe: '' });
   const [festival, setFestival] = useState({ enabled: false, title: '', titleTe: '', description: '', ctaLabel: 'Explore Frames', ctaLink: '/products' });
-  const [hero, setHero] = useState({ title: '', titleTe: '', subtitle: '', subtitleTe: '', content: { badge: 'Since 2000', heroImageUrl: '' } });
+  const [hero, setHero] = useState({ title: '', titleTe: '', subtitle: '', subtitleTe: '', content: { badge: 'Since 2001', heroImageUrl: '' } });
   const [about, setAbout] = useState({ title: '', subtitle: '', content: { story: '', storyTe: '', mission: '', commitment: '', storeImageUrl: '', teamImageUrl: '' } });
   const [policies, setPolicies] = useState({ privacyPolicy: '', termsConditions: '' });
   const [statusMsg, setStatusMsg] = useState('');

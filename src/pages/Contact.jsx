@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { Clock, Instagram, MapPin, MessageCircle, Navigation, Phone } from 'lucide-react';
 import {
   BUSINESS_INFO,
+  CANONICAL_ORIGIN,
+  PUBLIC_ROUTE_META,
   buildContactWhatsAppMessage,
+  buildOpticianJsonLd,
   buildWhatsAppLink,
 } from '../../shared/index.js';
 import { Button } from '../ui/index.js';
@@ -15,7 +18,17 @@ export default function Contact() {
   const { settings } = useSite();
   const biz = settings.business || {};
 
-  useDocumentTitle('Contact Us', 'Visit or contact Nandini Opticals in Sircilla, Telangana on WhatsApp (+91 8142772048).');
+  const contactMeta = PUBLIC_ROUTE_META['/contact'];
+  const contactJsonLd = React.useMemo(
+    () => buildOpticianJsonLd({ origin: CANONICAL_ORIGIN, business: biz }),
+    [biz]
+  );
+
+  useDocumentTitle('Contact Us', contactMeta.description, {
+    fullTitle: contactMeta.title,
+    canonicalPath: '/contact',
+    jsonLd: contactJsonLd,
+  });
 
   const [form, setForm] = useState({ name: '', mobileNumber: '', subject: '', message: '' });
   const [submitting, setSubmitting] = useState(false);
@@ -52,7 +65,7 @@ export default function Contact() {
       <div className="max-w-2xl">
         <h1 className="text-3xl font-bold text-[#14213D]">Contact Nandini Opticals</h1>
         <p className="mt-2 text-sm text-[#4B5563]">
-          Serving Sircilla, Telangana since 2000. Reach us directly on WhatsApp or visit our optical store.
+          Serving Sircilla, Telangana since 2001. Reach us directly on WhatsApp or visit our optical store.
         </p>
       </div>
 

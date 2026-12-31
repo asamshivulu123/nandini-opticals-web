@@ -1,5 +1,5 @@
 -- Nandini Opticals - Complete PostgreSQL Schema Migration
--- Sircilla, Telangana, India | Since 2000
+-- Sircilla, Telangana, India | Since 2001
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 

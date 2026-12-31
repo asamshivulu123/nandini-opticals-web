@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CalendarCheck, CheckCircle2, Clock, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
+  PUBLIC_ROUTE_META,
   buildAppointmentWhatsAppMessage,
   buildWhatsAppLink,
 } from '../../shared/index.js';
@@ -13,7 +14,11 @@ import { api } from '../services/api.js';
 
 export default function BookEyeTest() {
   const { isAuthenticated, profile } = useAuth();
-  useDocumentTitle('Book Eye Test', 'Schedule an in-store eye test appointment at Nandini Opticals, Sircilla.');
+  const eyeTestMeta = PUBLIC_ROUTE_META['/book-eye-test'];
+  useDocumentTitle('Book Eye Test', eyeTestMeta.description, {
+    fullTitle: eyeTestMeta.title,
+    canonicalPath: '/book-eye-test',
+  });
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(todayStr);

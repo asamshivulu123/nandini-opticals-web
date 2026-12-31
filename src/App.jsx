@@ -27,6 +27,7 @@ const SignUp = lazy(() => import('./pages/SignUp.jsx'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
 const Account = lazy(() => import('./pages/Account.jsx'));
 const PolicyPage = lazy(() => import('./pages/PolicyPage.jsx'));
+const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 const AdminRoutes = lazy(() => import('./admin/AdminRoutes.jsx'));
 
 function PageLoader() {
@@ -73,6 +74,7 @@ function StorefrontLayout() {
                   <Route path="/account" element={<Account />} />
                   <Route path="/privacy-policy" element={<PolicyPage type="privacy" />} />
                   <Route path="/terms-and-conditions" element={<PolicyPage type="terms" />} />
+                  <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
             </main>

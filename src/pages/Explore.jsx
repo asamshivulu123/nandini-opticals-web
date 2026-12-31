@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Film, Instagram } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { PUBLIC_ROUTE_META } from '../../shared/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { ReelCard } from '../components/explore/ReelCard.jsx';
 import { ReelPlayerModal } from '../components/explore/ReelPlayerModal.jsx';
@@ -15,10 +16,11 @@ export default function Explore() {
   const { exploreReels, settings, loading } = useSite();
   const [activeReelIdx, setActiveReelIdx] = useState(-1);
 
-  useDocumentTitle(
-    'Explore Reels',
-    'Watch Instagram Reels, frame showcases, and eye care highlights from Nandini Opticals, Sircilla.'
-  );
+  const exploreMeta = PUBLIC_ROUTE_META['/explore'];
+  useDocumentTitle('Explore Reels', exploreMeta.description, {
+    fullTitle: exploreMeta.title,
+    canonicalPath: '/explore',
+  });
 
   const instagramUrl = settings.business?.instagramUrl;
 

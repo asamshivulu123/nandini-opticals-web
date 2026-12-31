@@ -17,6 +17,9 @@ import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import 'swiper/css/pagination';
 import {
+  CANONICAL_ORIGIN,
+  buildBreadcrumbJsonLd,
+  buildProductJsonLd,
   buildProductShareWhatsAppMessage,
   buildWhatsAppLink,
   calculateDiscountPercent,
@@ -50,9 +53,39 @@ export default function ProductDetails() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
 
+  const notFound = !loading && (Boolean(error) || !product);
+  const primaryProductImage = product?.product_images?.[0]?.image_url || '';
+  const productDescription = product
+    ? String(
+        product.short_description ||
+          product.description ||
+          `${product.name} ${product.frame_shape || ''} eyewear frame in ${product.frame_color || 'classic finish'} at Nandini Opticals, Sircilla.`
+      ).trim()
+    : 'View optical frame specifications and select custom lenses at Nandini Opticals, Sircilla.';
+  const productJsonLd = React.useMemo(() => {
+    if (!product) return null;
+    const prodSchema = buildProductJsonLd({ origin: CANONICAL_ORIGIN, product });
+    const breadcrumbSchema = buildBreadcrumbJsonLd({
+      origin: CANONICAL_ORIGIN,
+      items: [
+        { name: 'Home', path: '/' },
+        { name: 'Products', path: '/products' },
+        { name: product.name, path: `/products/${product.slug}` },
+      ],
+    });
+    return prodSchema ? [prodSchema, breadcrumbSchema] : breadcrumbSchema;
+  }, [product]);
+
   useDocumentTitle(
-    product?.name || 'Frame Details',
-    product?.short_description || 'View optical frame specifications and select custom lenses.'
+    notFound ? 'Frame Not Found' : product?.name || 'Frame Details',
+    productDescription,
+    {
+      canonicalPath: product?.slug ? `/products/${product.slug}` : undefined,
+      noindex: notFound,
+      ogType: product ? 'product' : 'website',
+      imageUrl: primaryProductImage,
+      jsonLd: productJsonLd,
+    }
   );
 
   useEffect(() => {

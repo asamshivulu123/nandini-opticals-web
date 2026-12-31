@@ -103,7 +103,7 @@ VALUES
     'business',
     '{
       "storeName": "Nandini Opticals",
-      "tagline": "Since 2000",
+      "tagline": "Since 2001",
       "positioning": "25+ Years of Excellence in Eye Care",
       "city": "Sircilla",
       "state": "Telangana",
@@ -117,15 +117,15 @@ VALUES
       "instagramUrl": "",
       "googleMapsUrl": "",
       "googleMapsEmbedUrl": "",
-      "footerDescription": "Serving Sircilla with precision eyewear, personalized lenses, and attentive eye care since 2000."
+      "footerDescription": "Serving Sircilla with precision eyewear, personalized lenses, and attentive eye care since 2001."
     }'::jsonb
   ),
   (
     'announcement',
     '{
       "enabled": true,
-      "text": "Since 2000 | 25+ Years of Trusted Eye Care in Sircilla",
-      "textTe": "2000 నుండి | సిరిసిల్లలో 25+ సంవత్సరాల నమ్మకమైన కంటి సంరక్షణ"
+      "text": "Since 2001 | 25+ Years of Trusted Eye Care in Sircilla",
+      "textTe": "2001 నుండి | సిరిసిల్లలో 25+ సంవత్సరాల నమ్మకమైన కంటి సంరక్షణ"
     }'::jsonb
   ),
   (
@@ -165,7 +165,7 @@ VALUES
     'Discover premium frames, personalized lenses and trusted eye care at Nandini Opticals, Sircilla.',
     'సిరిసిల్లలోని నందిని ఆప్టికల్స్‌లో నాణ్యమైన ఫ్రేమ్స్, వ్యక్తిగత లెన్సులు మరియు నమ్మకమైన కంటి సంరక్షణను పొందండి.',
     '{
-      "badge": "Since 2000",
+      "badge": "Since 2001",
       "primaryCta": "Explore Frames",
       "secondaryCta": "Book Eye Test",
       "heroImageUrl": ""
@@ -175,19 +175,19 @@ VALUES
   ),
   (
     'about',
-    'Serving Sircilla Since 2000',
-    '2000 నుండి సిరిసిల్లకు సేవలు',
+    'Serving Sircilla Since 2001',
+    '2001 నుండి సిరిసిల్లకు సేవలు',
     '25+ Years of Excellence in Personalized Eye Care',
     'వ్యక్తిగత కంటి సంరక్షణలో 25+ సంవత్సరాల అనుభవం',
     '{
-      "story": "Established in 2000 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably. We combine attentive personal guidance, curated eyewear collections, and careful prescription fitting so every customer receives frames and lenses suited to their daily life.",
-      "storyTe": "2000లో తెలంగాణలోని సిరిసిల్లలో స్థాపించబడిన నందిని ఆప్టికల్స్, 25 సంవత్సరాలకు పైగా కుటుంబాలకు స్పష్టమైన మరియు సౌకర్యవంతమైన చూపును అందించడానికి అంకితమై ఉంది.",
+      "story": "Established in 2001 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably. We combine attentive personal guidance, curated eyewear collections, and careful prescription fitting so every customer receives frames and lenses suited to their daily life.",
+      "storyTe": "2001లో తెలంగాణలోని సిరిసిల్లలో స్థాపించబడిన నందిని ఆప్టికల్స్, 25 సంవత్సరాలకు పైగా కుటుంబాలకు స్పష్టమైన మరియు సౌకర్యవంతమైన చూపును అందించడానికి అంకితమై ఉంది.",
       "mission": "To deliver accurate lens fitting, durable eyewear, and honest optical guidance for every generation in Sircilla.",
       "commitment": "Every frame and prescription is crafted with care, instant stock verification, and dedicated support from our Sircilla store.",
       "storeImageUrl": "",
       "teamImageUrl": "",
       "timeline": [
-        {"year": "2000", "title": "Founded in Sircilla", "description": "Nandini Opticals opened its doors to serve local families with dependable optical care."},
+        {"year": "2001", "title": "Founded in Sircilla", "description": "Nandini Opticals opened its doors to serve local families with dependable optical care."},
         {"year": "2010s", "title": "Expanding Eyewear & Lens Options", "description": "Introduced modern lightweight frames, progressive lenses, and protective coatings."},
         {"year": "Today", "title": "25+ Years & Digital Ordering", "description": "Continuing our in-store precision with seamless online frame browsing, custom lens fitting, and secure Razorpay checkout."}
       ]

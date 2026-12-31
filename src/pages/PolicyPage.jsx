@@ -1,4 +1,5 @@
 import React from 'react';
+import { PUBLIC_ROUTE_META } from '../../shared/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { useSite } from '../context/SiteContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
@@ -14,8 +15,13 @@ export default function PolicyPage({ type = 'privacy' }) {
   const policies = settings.policies || {};
   const isPrivacy = type === 'privacy';
   const title = isPrivacy ? 'Privacy Policy' : 'Terms & Conditions';
+  const canonicalPath = isPrivacy ? '/privacy-policy' : '/terms-and-conditions';
+  const meta = PUBLIC_ROUTE_META[canonicalPath];
 
-  useDocumentTitle(title);
+  useDocumentTitle(title, meta?.description, {
+    fullTitle: meta?.title,
+    canonicalPath,
+  });
 
   const rawPrivacy = policies.privacyPolicy || '';
   const rawTerms = policies.termsConditions || '';

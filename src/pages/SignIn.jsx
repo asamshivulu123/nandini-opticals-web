@@ -29,7 +29,7 @@ export default function SignIn() {
   const location = useLocation();
   const { isAuthenticated, loading, isClerkConfigured } = useAuth();
 
-  useDocumentTitle('Sign In');
+  useDocumentTitle('Sign In', 'Sign in to your Nandini Opticals account.', { noindex: true });
 
   const redirectTo = location.state?.from || '/';
 

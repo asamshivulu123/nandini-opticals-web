@@ -16,7 +16,7 @@ export default function Checkout() {
   const { isAuthenticated, profile, customerData, loading: authLoading } = useAuth();
   const { items, estimatedTotal, fetchCart } = useCart();
 
-  useDocumentTitle('Secure Checkout');
+  useDocumentTitle('Secure Checkout', 'Complete delivery details and payment.', { noindex: true });
 
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [customer, setCustomer] = useState({

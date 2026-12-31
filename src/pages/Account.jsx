@@ -18,7 +18,7 @@ export default function Account() {
     signOut,
     refreshProfile,
   } = useAuth();
-  useDocumentTitle('My Account');
+  useDocumentTitle('My Account', 'Manage your Nandini Opticals orders and prescriptions.', { noindex: true });
 
   const [data, setData] = useState({ profile: null, addresses: [], prescriptions: [], wishlist: [] });
   const [orders, setOrders] = useState([]);

@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { Award, CalendarCheck, ChevronDown, Eye, MapPin, ShieldCheck, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import {
+  CANONICAL_ORIGIN,
+  PUBLIC_ROUTE_META,
+  buildOpticianJsonLd,
+} from '../../shared/index.js';
 import { Badge, Button } from '../ui/index.js';
 import { PageTransition, RevealSection } from '../components/common/MotionPrimitives.jsx';
 import { useSite } from '../context/SiteContext.jsx';
@@ -32,11 +37,26 @@ export default function About() {
   const { sections, settings } = useSite();
   const [openFaq, setOpenFaq] = useState(0);
 
-  useDocumentTitle('About Us', 'Nandini Opticals – Since 2000. 25+ Years of Excellence in Eye Care in Sircilla.');
-
   const about = sections.about || {};
   const content = about.content || {};
   const biz = settings.business || {};
+  const aboutMeta = PUBLIC_ROUTE_META['/about'];
+  const aboutJsonLd = React.useMemo(
+    () =>
+      buildOpticianJsonLd({
+        origin: CANONICAL_ORIGIN,
+        business: biz,
+        imageUrl: content.storeImageUrl || '',
+      }),
+    [biz, content.storeImageUrl]
+  );
+
+  useDocumentTitle('About Us', aboutMeta.description, {
+    fullTitle: aboutMeta.title,
+    canonicalPath: '/about',
+    imageUrl: content.storeImageUrl || '',
+    jsonLd: aboutJsonLd,
+  });
   const rawTimeline = Array.isArray(content.timeline) ? content.timeline : [];
   const timeline = rawTimeline.map((step) => {
     if (
@@ -61,9 +81,9 @@ export default function About() {
       {/* Hero */}
       <section className="border-b border-[#E5E7EB] bg-[#14213D] py-16 text-white">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
-          <Badge tone="gold">Since 2000 · Sircilla, Telangana</Badge>
+          <Badge tone="gold">Since 2001 · Sircilla, Telangana</Badge>
           <h1 className="mt-4 text-3xl font-bold text-white sm:text-5xl">
-            Nandini Opticals – Since 2000
+            Nandini Opticals – Since 2001
           </h1>
           <p className="mt-3 max-w-2xl text-base text-slate-200 sm:text-lg">
             25+ Years of Excellence in Eye Care, serving families in Sircilla with dependable optical guidance and curated eyewear.
@@ -78,7 +98,7 @@ export default function About() {
             <h2 className="text-2xl font-bold text-[#14213D] sm:text-3xl">Our Story &amp; Journey</h2>
             <p className="text-base leading-relaxed text-[#4B5563]">
               {(isTe ? content.storyTe : content.story) ||
-                'Established in 2000 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably.'}
+                'Established in 2001 in Sircilla, Telangana, Nandini Opticals has dedicated over 25 years to helping individuals and families see clearly and comfortably.'}
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
               <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-5">
@@ -111,7 +131,7 @@ export default function About() {
                 <div className="flex aspect-[4/3] flex-col items-center justify-center bg-[#14213D] p-6 text-center text-white">
                   <Award size={32} className="text-[#C9A227]" />
                   <p className="mt-2 text-sm font-semibold">Nandini Opticals · Sircilla</p>
-                  <p className="mt-1 text-xs text-slate-300">Trusted Eyewear Store Since 2000</p>
+                  <p className="mt-1 text-xs text-slate-300">Trusted Eyewear Store Since 2001</p>
                 </div>
               )}
             </div>
@@ -172,12 +192,13 @@ export default function About() {
               <button
                 type="button"
                 onClick={() => setOpenFaq(openFaq === idx ? -1 : idx)}
-                className="flex w-full min-h-[52px] items-center justify-between py-4 text-left text-sm font-semibold text-[#14213D] cursor-pointer"
+                aria-expanded={openFaq === idx}
+                className="flex w-full min-h-[52px] items-center justify-between py-4 text-left cursor-pointer"
               >
-                <span>{item.q}</span>
+                <h3 className="pr-4 text-sm font-semibold text-[#14213D]">{item.q}</h3>
                 <ChevronDown
                   size={18}
-                  className={`shrink-0 transition-transform ${openFaq === idx ? 'rotate-180' : ''}`}
+                  className={`shrink-0 text-[#14213D] transition-transform ${openFaq === idx ? 'rotate-180' : ''}`}
                 />
               </button>
               {openFaq === idx && (

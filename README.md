@@ -1,6 +1,6 @@
 # Nandini Opticals — Unified Platform
 
-> **25+ Years of Excellence in Eye Care** · Sircilla, Telangana, India · Since 2000  
+> **25+ Years of Excellence in Eye Care** · Sircilla, Telangana, India · Since 2001  
 > Direct WhatsApp Ordering: **+91 8142772048** (`https://wa.me/918142772048`)
 
 ## Architecture Overview
