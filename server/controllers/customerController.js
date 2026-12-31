@@ -538,13 +538,32 @@ export const createRazorpayCheckoutOrder = asyncHandler(async (req, res) => {
     throw new AppError('Order total must be at least ₹1 to pay online.', 400, 'INVALID_AMOUNT');
   }
 
-  // Reuse awaiting_payment Razorpay order if amount matches cleanly
+  // Reuse awaiting_payment Razorpay order if amount matches cleanly, syncing latest delivery/customer details
   if (
     existingOrder &&
     existingOrder.razorpay_order_id &&
     existingOrder.payment_status === 'pending' &&
     Number(existingOrder.amount_paise) === amountPaise
   ) {
+    await supabase
+      .from('order_enquiries')
+      .update({
+        customer_name: payload.customer.fullName,
+        customer_mobile: payload.customer.mobileNumber,
+        customer_email: payload.customer.email,
+        delivery_method: payload.customer.deliveryMethod,
+        delivery_address: {
+          houseNumber: payload.customer.houseNumber,
+          streetLocality: payload.customer.streetLocality,
+          cityVillage: payload.customer.cityVillage,
+          district: payload.customer.district,
+          pinCode: payload.customer.pinCode,
+          landmark: payload.customer.landmark,
+        },
+        additional_notes: payload.customer.additionalInstructions || '',
+      })
+      .eq('id', existingOrder.id);
+
     return res.json({
       success: true,
       data: {
