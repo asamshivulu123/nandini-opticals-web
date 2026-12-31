@@ -5,9 +5,21 @@
   "outputDirectory": "dist",
   "redirects": [
     {
+      "source": "/",
+      "has": [{ "type": "host", "value": "nandini-opticals-web\\.vercel\\.app" }],
+      "destination": "https://nandinioptical.com/",
+      "permanent": true
+    },
+    {
       "source": "/:path*",
       "has": [{ "type": "host", "value": "nandini-opticals-web\\.vercel\\.app" }],
       "destination": "https://nandinioptical.com/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "nandini-opticals-web-intravues-projects\\.vercel\\.app" }],
+      "destination": "https://nandinioptical.com/",
       "permanent": true
     },
     {
