@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronRight, Glasses } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CANONICAL_ORIGIN, buildBreadcrumbJsonLd } from '../../shared/index.js';
 import { Badge } from '../ui/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
@@ -10,7 +10,9 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
 
 export default function VirtualTryOnPage() {
+  const [searchParams] = useSearchParams();
   const [product, setProduct] = useState(null);
+  const requestedSlug = searchParams.get('product') || '';
 
   const jsonLd = React.useMemo(
     () =>
@@ -37,38 +39,37 @@ export default function VirtualTryOnPage() {
   useEffect(() => {
     let active = true;
 
-    async function loadFrame001() {
+    async function loadTryOnProduct() {
+      if (requestedSlug) {
+        try {
+          const res = await api.get(`/products/${requestedSlug}`);
+          const found = res.data?.data?.product;
+          if (active && found && getTryOnConfigForProduct(found)) {
+            setProduct(found);
+            return;
+          }
+        } catch {
+          // fall through
+        }
+      }
+
       try {
-        const searchRes = await api.get('/products', {
-          params: { search: 'Frame 001', limit: 6 },
-        });
-        const items = searchRes.data?.data?.items || [];
+        const listRes = await api.get('/products', { params: { limit: 24 } });
+        const items = listRes.data?.data?.items || [];
         const matched = items.find((item) => Boolean(getTryOnConfigForProduct(item)));
         if (active && matched) {
           setProduct(matched);
-          return;
         }
       } catch {
         // Keep standalone Frame 001 fallback details
       }
-
-      const customSlug = import.meta.env?.VITE_TRYON_PRODUCT_SLUG;
-      if (customSlug) {
-        try {
-          const res = await api.get(`/products/${customSlug}`);
-          const found = res.data?.data?.product;
-          if (active && found) setProduct(found);
-        } catch {
-          // Ignore if custom slug not found
-        }
-      }
     }
 
-    loadFrame001();
+    loadTryOnProduct();
     return () => {
       active = false;
     };
-  }, []);
+  }, [requestedSlug]);
 
   return (
     <PageTransition className="pb-14">

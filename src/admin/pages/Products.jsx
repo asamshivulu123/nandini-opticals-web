@@ -1,9 +1,24 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Plus, Star, Trash2, Upload, X } from 'lucide-react';
-import { DEFAULT_FRAME_SHAPES, formatINR } from '../../../shared/index.js';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Box, CheckCircle2, ExternalLink, Plus, Star, Trash2, Upload, X } from 'lucide-react';
+import { DEFAULT_FRAME_SHAPES, MAX_PRODUCT_MODEL_SIZE_BYTES, formatINR } from '../../../shared/index.js';
 import { Badge, Button } from '../../ui/index.js';
 import { adminApi } from '../services/api.js';
 import { prepareImageForUpload } from '../utils/imageUpload.js';
+
+const Frame3DViewer = lazy(() =>
+  import('../../components/tryon/Frame3DViewer.jsx').then((mod) => ({
+    default: mod.Frame3DViewer,
+  }))
+);
+
+async function isValidGlbFile(file) {
+  if (!file) return false;
+  if (file.size < 12 || file.size > MAX_PRODUCT_MODEL_SIZE_BYTES) return false;
+  const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  const magic = String.fromCharCode(header[0], header[1], header[2], header[3]);
+  const version = header[4] | (header[5] << 8) | (header[6] << 16) | (header[7] << 24);
+  return magic === 'glTF' && version === 2;
+}
 
 const PHOTO_SLOTS = [
   { index: 0, label: 'Photo 1 (Front View)', hint: 'Main frame thumbnail' },
@@ -49,6 +64,11 @@ export default function Products() {
   const [editingImages, setEditingImages] = useState([]);
   const [uploadingSlot, setUploadingSlot] = useState(null);
   const [slotAck, setSlotAck] = useState({});
+  const [modelFile, setModelFile] = useState(null);
+  const [modelPreviewUrl, setModelPreviewUrl] = useState('');
+  const [existingModelUrl, setExistingModelUrl] = useState('');
+  const [uploadingModel, setUploadingModel] = useState(false);
+  const [modelAck, setModelAck] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -86,6 +106,12 @@ export default function Products() {
     };
   }, [slotPreviews]);
 
+  useEffect(() => {
+    return () => {
+      if (modelPreviewUrl) URL.revokeObjectURL(modelPreviewUrl);
+    };
+  }, [modelPreviewUrl]);
+
   const clearSelectedFiles = () => {
     setSlotPreviews((prev) => {
       prev.forEach((p) => {
@@ -95,12 +121,19 @@ export default function Products() {
     });
     setSlotFiles([null, null, null]);
     setSlotAck({});
+    setModelFile(null);
+    setModelPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setModelAck('');
   };
 
   const openCreate = () => {
     setEditingId(null);
     setForm({ ...INITIAL_FORM, categoryId: categories[0]?.id || '' });
     setEditingImages([]);
+    setExistingModelUrl('');
     clearSelectedFiles();
     setError('');
     setModalOpen(true);
@@ -137,9 +170,110 @@ export default function Products() {
       (a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)
     );
     setEditingImages(sortedImgs);
+    setExistingModelUrl(p.try_on_model_url || p.dimensions?.model3dUrl || '');
     clearSelectedFiles();
     setError('');
     setModalOpen(true);
+  };
+
+  const uploadProductGlbModel = async (productId, file) => {
+    // Prefer signed direct-to-Supabase upload so files >4MB bypass serverless body limits
+    try {
+      const signRes = await adminApi.post('/admin/product-3d-model/upload-url', { productId });
+      const { signedUrl, path, publicUrl } = signRes.data?.data || {};
+      if (signedUrl && publicUrl) {
+        const putRes = await fetch(signedUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'model/gltf-binary' },
+          body: file,
+        });
+        if (putRes.ok) {
+          const saveRes = await adminApi.patch(`/admin/products/${productId}/3d-model`, {
+            model3dUrl: publicUrl,
+            model3dPath: path,
+          });
+          return saveRes.data?.data?.try_on_model_url || publicUrl;
+        }
+      }
+    } catch {
+      // Fallback to direct multipart upload for smaller GLBs
+    }
+
+    const fd = new FormData();
+    fd.append('productId', productId);
+    fd.append('model', file);
+    const res = await adminApi.post('/admin/product-3d-model', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+    return res.data?.data?.try_on_model_url || '';
+  };
+
+  const handleModelFileChange = async (file) => {
+    if (!file) return;
+    setError('');
+
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+      setError('Please select a valid .glb 3D model file.');
+      return;
+    }
+    if (file.size > MAX_PRODUCT_MODEL_SIZE_BYTES) {
+      setError('3D GLB file must be under 25 MB.');
+      return;
+    }
+    const validGlb = await isValidGlbFile(file);
+    if (!validGlb) {
+      setError('Invalid GLB file. Please export a binary glTF 2.0 (.glb) model.');
+      return;
+    }
+
+    if (editingId) {
+      setUploadingModel(true);
+      try {
+        const uploadedUrl = await uploadProductGlbModel(editingId, file);
+        setExistingModelUrl(uploadedUrl);
+        setModelAck('3D GLB Uploaded');
+        await loadData();
+      } catch (err) {
+        setError(err.message || 'Failed to upload 3D GLB model.');
+      } finally {
+        setUploadingModel(false);
+      }
+      return;
+    }
+
+    const preview = URL.createObjectURL(file);
+    setModelFile(file);
+    setModelPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return preview;
+    });
+    setModelAck('Ready on Save');
+  };
+
+  const handleRemoveModel = async () => {
+    setError('');
+    if (editingId && existingModelUrl) {
+      setUploadingModel(true);
+      try {
+        await adminApi.delete(`/admin/products/${editingId}/3d-model`);
+        setExistingModelUrl('');
+        setModelAck('');
+        await loadData();
+      } catch (err) {
+        setError(err.message || 'Unable to remove 3D model.');
+      } finally {
+        setUploadingModel(false);
+      }
+      return;
+    }
+
+    setModelFile(null);
+    setModelPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setModelAck('');
   };
 
   const uploadSingleSlotImage = async (productId, file, slotIndex, isPrimary) => {
@@ -307,6 +441,7 @@ export default function Products() {
       }
 
       let uploadedCount = 0;
+      let uploadedGlb = false;
       if (savedProductId) {
         const hasAnySlotFile = slotFiles.some(Boolean);
         if (hasAnySlotFile) {
@@ -322,13 +457,17 @@ export default function Products() {
             if (row) uploadedCount += 1;
           }
         }
+        if (modelFile) {
+          await uploadProductGlbModel(savedProductId, modelFile);
+          uploadedGlb = true;
+        }
       }
 
       clearSelectedFiles();
       setModalOpen(false);
       setStatusMsg(
-        uploadedCount > 0
-          ? `Frame saved and ${uploadedCount} image(s) uploaded.`
+        uploadedCount > 0 || uploadedGlb
+          ? `Frame saved${uploadedCount > 0 ? `, ${uploadedCount} image(s) uploaded` : ''}${uploadedGlb ? ', 3D GLB attached' : ''}.`
           : 'Frame saved successfully.'
       );
       setTimeout(() => setStatusMsg(''), 4000);
@@ -460,6 +599,9 @@ export default function Products() {
                         >
                           <Badge tone={p.is_new_arrival ? 'navy' : 'neutral'}>New</Badge>
                         </button>
+                        {(p.try_on_model_url || p.dimensions?.model3dUrl) && (
+                          <Badge tone="gold">3D + Try-On</Badge>
+                        )}
                       </div>
                     </td>
                     <td className="p-4 text-right">
@@ -885,6 +1027,97 @@ export default function Products() {
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* 3D Frame Model (.GLB) Upload & Interactive 3D Preview */}
+              <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#14213D]">
+                      <Box size={14} className="text-[#C9A227]" />
+                      3D Frame Model (.GLB) — Enables 3D View &amp; Virtual Try-On
+                    </p>
+                    <p className="text-[11px] text-[#4B5563]">
+                      Upload a .glb model for this frame. Only frames with a .glb show 3D Mode &amp; Virtual Try-On to shoppers.
+                    </p>
+                  </div>
+                  {(existingModelUrl || modelPreviewUrl) && (
+                    <Badge tone="gold">3D Enabled</Badge>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 items-center">
+                  <div className="sm:col-span-7">
+                    {existingModelUrl || modelPreviewUrl ? (
+                      <div className="relative overflow-hidden rounded-[10px] border border-[#E5E7EB] bg-white">
+                        <Suspense
+                          fallback={
+                            <div className="flex h-48 items-center justify-center bg-[#F7F8FA] text-xs text-[#4B5563]">
+                              Loading 3D preview...
+                            </div>
+                          }
+                        >
+                          <Frame3DViewer
+                            modelUrl={modelPreviewUrl || existingModelUrl}
+                            title={form.name || '3D Frame Preview'}
+                            compact
+                          />
+                        </Suspense>
+                      </div>
+                    ) : (
+                      <div className="flex h-40 flex-col items-center justify-center rounded-[10px] border border-dashed border-[#E5E7EB] bg-white p-4 text-center text-[#4B5563]">
+                        <Box size={26} className="text-[#C9A227]" />
+                        <p className="mt-2 text-xs font-medium text-[#14213D]">
+                          No 3D .GLB model uploaded
+                        </p>
+                        <p className="mt-0.5 text-[11px]">
+                          Add a binary .glb file (max 25 MB) to enable 360° 3D mode &amp; live webcam try-on.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-5 flex flex-col gap-2.5">
+                    <label className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[#14213D] bg-[#14213D] px-3 text-xs font-semibold text-white hover:bg-[#1d2e54]">
+                      <Upload size={14} />
+                      {uploadingModel
+                        ? 'Uploading .GLB...'
+                        : existingModelUrl || modelPreviewUrl
+                        ? 'Replace 3D .GLB Model'
+                        : 'Upload 3D .GLB Model'}
+                      <input
+                        type="file"
+                        accept=".glb,model/gltf-binary"
+                        disabled={uploadingModel}
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          await handleModelFileChange(file);
+                        }}
+                      />
+                    </label>
+
+                    {(existingModelUrl || modelPreviewUrl) && (
+                      <button
+                        type="button"
+                        disabled={uploadingModel}
+                        onClick={handleRemoveModel}
+                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                        Remove 3D Model
+                      </button>
+                    )}
+
+                    {modelAck && (
+                      <span className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700">
+                        <CheckCircle2 size={12} />
+                        {modelAck}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -630,6 +630,13 @@ test('hasValidFileMagicBytes rejects spoofed file content and accepts valid sign
   assert.equal(hasValidFileMagicBytes(validPdf, 'application/pdf'), true);
   assert.equal(hasValidFileMagicBytes(spoofedHtml, 'image/png'), false);
   assert.equal(hasValidFileMagicBytes(spoofedHtml, 'application/pdf'), false);
+
+  const validGlb = Buffer.alloc(12);
+  validGlb.write('glTF', 0, 'ascii');
+  validGlb.writeUInt32LE(2, 4);
+  validGlb.writeUInt32LE(12, 8);
+  assert.equal(hasValidFileMagicBytes(validGlb, 'model/gltf-binary'), true);
+  assert.equal(hasValidFileMagicBytes(spoofedHtml, 'model/gltf-binary'), false);
 });
 
 test('parseInstagramReelUrl blocks non-HTTPS l.instagram.com redirects and third-party mirror hosts', () => {
@@ -772,34 +779,37 @@ test('Express serves robots.txt, sitemap.xml, llms.txt, noindex headers on priva
   }
 });
 
-test('getTryOnConfigForProduct matches only Frame 001 and returns calibration defaults', () => {
-  const bySlug = getTryOnConfigForProduct({
+test('getTryOnConfigForProduct enables 3D/Virtual Try-On only when a product has an uploaded GLB model', () => {
+  const withUploadedColumn = getTryOnConfigForProduct({
     id: 'prod-001',
-    name: 'Frame 001',
-    slug: 'frame-001',
-    sku: 'NO-F001',
+    name: 'Classic Aviator',
+    slug: 'classic-aviator',
+    sku: 'NO-AV01',
+    try_on_model_url: 'https://cdn.example.com/product-models/aviator.glb',
     product_images: [{ image_url: 'https://example.com/frame-001.jpg' }],
   });
-  assert.ok(bySlug);
-  assert.equal(bySlug.modelUrl, '/models/frame-001.glb');
-  assert.equal(bySlug.productImage, 'https://example.com/frame-001.jpg');
-  assert.equal(bySlug.calibration.scale, DEFAULT_CALIBRATION.scale);
+  assert.ok(withUploadedColumn);
+  assert.equal(withUploadedColumn.modelUrl, 'https://cdn.example.com/product-models/aviator.glb');
+  assert.equal(withUploadedColumn.productImage, 'https://example.com/frame-001.jpg');
+  assert.equal(withUploadedColumn.calibration.scale, DEFAULT_CALIBRATION.scale);
 
-  const bySku = getTryOnConfigForProduct({
+  const withDimensionsFallback = getTryOnConfigForProduct({
     id: 'prod-002',
-    name: 'Aviator Eyeglasses',
-    slug: 'aviator-eyeglasses',
-    sku: 'FRAME-001',
+    name: 'Browline Edition',
+    slug: 'browline-edition',
+    sku: 'NO-BR02',
+    dimensions: { model3dUrl: 'https://cdn.example.com/product-models/browline.glb' },
     product_images: [],
   });
-  assert.ok(bySku);
-  assert.equal(bySku.productImage, FRAME_001_TRYON.fallbackImageUrl);
+  assert.ok(withDimensionsFallback);
+  assert.equal(withDimensionsFallback.modelUrl, 'https://cdn.example.com/product-models/browline.glb');
+  assert.equal(withDimensionsFallback.productImage, FRAME_001_TRYON.fallbackImageUrl);
 
-  const unrelated = getTryOnConfigForProduct({
+  const withoutGlb = getTryOnConfigForProduct({
     id: 'prod-003',
-    name: 'Classic Tortoise',
-    slug: 'classic-tortoise',
+    name: 'Frame 001',
+    slug: 'frame-001',
     sku: 'NO-999',
   });
-  assert.equal(unrelated, null);
+  assert.equal(withoutGlb, null);
 });

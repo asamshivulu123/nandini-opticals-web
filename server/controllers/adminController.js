@@ -9,7 +9,10 @@ import {
   toISTDateKey as formatISTDateKey,
 } from '../services/reportService.js';
 import {
+  PRODUCT_MODELS_BUCKET,
+  createProductModelSignedUpload,
   createShortLivedPrescriptionUrl,
+  uploadProductModelBuffer,
   uploadPublicBucketImage,
 } from '../services/storageService.js';
 import { AppError } from '../utils/AppError.js';
@@ -122,7 +125,11 @@ export const adminListProducts = asyncHandler(async (req, res) => {
     .order('created_at', { ascending: false });
 
   if (error) throw new AppError(error.message, 500, 'DB_ERROR');
-  res.json({ success: true, data: data || [] });
+  const enriched = (data || []).map((p) => ({
+    ...p,
+    try_on_model_url: p.try_on_model_url || p.dimensions?.model3dUrl || '',
+  }));
+  res.json({ success: true, data: enriched });
 });
 
 export const adminCreateProduct = asyncHandler(async (req, res) => {
@@ -227,6 +234,20 @@ export const adminUpdateProduct = asyncHandler(async (req, res) => {
     throw new AppError('Product prices cannot be negative.', 400, 'INVALID_PRICE');
   }
 
+  if (updates.dimensions !== undefined) {
+    const { data: existingDimRow } = await supabase
+      .from('products')
+      .select('dimensions')
+      .eq('id', id)
+      .maybeSingle();
+    const existingDims = existingDimRow?.dimensions || {};
+    updates.dimensions = {
+      ...updates.dimensions,
+      ...(existingDims.model3dUrl ? { model3dUrl: existingDims.model3dUrl } : {}),
+      ...(existingDims.model3dPath ? { model3dPath: existingDims.model3dPath } : {}),
+    };
+  }
+
   if (updates.original_price !== undefined || updates.discounted_price !== undefined) {
     const { data: existingProd } = await supabase
       .from('products')
@@ -275,14 +296,19 @@ export const adminDeleteProduct = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
   const { id } = req.params;
 
-  const { data: imgs } = await supabase
-    .from('product_images')
-    .select('storage_path')
-    .eq('product_id', id);
+  const [{ data: imgs }, { data: prod }] = await Promise.all([
+    supabase.from('product_images').select('storage_path').eq('product_id', id),
+    supabase.from('products').select('dimensions, try_on_model_path').eq('id', id).maybeSingle(),
+  ]);
 
   const paths = (imgs || []).map((i) => i.storage_path).filter(Boolean);
   if (paths.length > 0) {
     await supabase.storage.from('product-images').remove(paths);
+  }
+
+  const modelPath = prod?.try_on_model_path || prod?.dimensions?.model3dPath;
+  if (modelPath) {
+    await supabase.storage.from(PRODUCT_MODELS_BUCKET).remove([modelPath]).catch(() => {});
   }
 
   const { error } = await supabase.from('products').delete().eq('id', id);
@@ -398,6 +424,138 @@ export const adminSetPrimaryImage = asyncHandler(async (req, res) => {
   if (error) throw new AppError(error.message, 400, 'IMAGE_UPDATE_FAILED');
   invalidateCachePrefix('products:');
   res.json({ success: true, data });
+});
+
+async function persistProduct3dModel(supabase, productId, { model3dUrl, model3dPath }) {
+  const { data: existing, error: fetchErr } = await supabase
+    .from('products')
+    .select('*')
+    .eq('id', productId)
+    .maybeSingle();
+
+  if (fetchErr) throw new AppError(fetchErr.message, 500, 'DB_ERROR');
+  if (!existing) throw new AppError('Product not found', 404, 'NOT_FOUND');
+
+  const previousPath = existing.try_on_model_path || existing.dimensions?.model3dPath || '';
+  const nextDims = { ...(existing.dimensions || {}) };
+  if (model3dUrl) {
+    nextDims.model3dUrl = model3dUrl;
+    nextDims.model3dPath = model3dPath || '';
+  } else {
+    delete nextDims.model3dUrl;
+    delete nextDims.model3dPath;
+  }
+
+  const { data: updated, error: updateErr } = await supabase
+    .from('products')
+    .update({ dimensions: nextDims })
+    .eq('id', productId)
+    .select('*')
+    .single();
+
+  if (updateErr) throw new AppError(updateErr.message, 400, 'MODEL_SAVE_FAILED');
+
+  // Mirror to dedicated columns if migration 006 has been applied
+  if ('try_on_model_url' in existing || 'try_on_model_path' in existing) {
+    await supabase
+      .from('products')
+      .update({
+        try_on_model_url: model3dUrl || '',
+        try_on_model_path: model3dPath || '',
+      })
+      .eq('id', productId)
+      .catch(() => {});
+  }
+
+  if (previousPath && previousPath !== model3dPath) {
+    await supabase.storage.from(PRODUCT_MODELS_BUCKET).remove([previousPath]).catch(() => {});
+  }
+
+  invalidateCachePrefix('products:');
+  return {
+    ...updated,
+    try_on_model_url: model3dUrl || '',
+  };
+}
+
+export const adminCreateProductModelUploadUrl = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { productId } = req.body;
+  if (!productId) throw new AppError('productId is required', 400, 'VALIDATION_ERROR');
+
+  const uploadInfo = await createProductModelSignedUpload(supabase, productId);
+  res.json({ success: true, data: uploadInfo });
+});
+
+export const adminUploadProductModel = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { productId } = req.body;
+  if (!productId) throw new AppError('productId is required', 400, 'VALIDATION_ERROR');
+  if (!req.file) throw new AppError('A .glb 3D model file is required', 400, 'FILE_REQUIRED');
+
+  const { storagePath, publicUrl } = await uploadProductModelBuffer(
+    supabase,
+    productId,
+    req.file.buffer
+  );
+
+  const updated = await persistProduct3dModel(supabase, productId, {
+    model3dUrl: publicUrl,
+    model3dPath: storagePath,
+  });
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'UPLOAD_PRODUCT_3D_MODEL',
+    entityType: 'product',
+    entityId: productId,
+    details: { model3dUrl: publicUrl, model3dPath: storagePath },
+  });
+
+  res.status(201).json({ success: true, data: updated });
+});
+
+export const adminSaveProductModel = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const { model3dUrl, model3dPath = '' } = req.body;
+  if (!model3dUrl || typeof model3dUrl !== 'string') {
+    throw new AppError('model3dUrl is required', 400, 'VALIDATION_ERROR');
+  }
+
+  const updated = await persistProduct3dModel(supabase, id, {
+    model3dUrl: model3dUrl.trim(),
+    model3dPath: String(model3dPath || '').trim(),
+  });
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'SAVE_PRODUCT_3D_MODEL',
+    entityType: 'product',
+    entityId: id,
+    details: { model3dUrl: updated.try_on_model_url },
+  });
+
+  res.json({ success: true, data: updated });
+});
+
+export const adminDeleteProductModel = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+
+  const updated = await persistProduct3dModel(supabase, id, {
+    model3dUrl: '',
+    model3dPath: '',
+  });
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_PRODUCT_3D_MODEL',
+    entityType: 'product',
+    entityId: id,
+  });
+
+  res.json({ success: true, data: updated });
 });
 
 // Categories & Brands

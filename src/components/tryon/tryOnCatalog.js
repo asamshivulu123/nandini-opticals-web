@@ -1,9 +1,9 @@
 /**
  * Virtual Try-On Product Registry & Calibration Configuration
  *
- * For the initial release, only Frame 001 (/models/frame-001.glb) is enabled.
- * Calibration offsets operate in the head's local coordinate system (meters & radians),
- * making them easy to tune without modifying core tracking math.
+ * Virtual Try-On and 3D Gallery Mode are enabled dynamically on any product
+ * where the Store Admin has uploaded a .glb 3D model file.
+ * Calibration offsets operate in the head's local coordinate system (meters & radians).
  */
 
 export const DEFAULT_CALIBRATION = Object.freeze({
@@ -87,37 +87,35 @@ export const FRAME_001_TRYON = Object.freeze({
   calibration: DEFAULT_CALIBRATION,
 });
 
-function normalizeToken(value) {
-  return String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, '-');
+export function getProductModel3dUrl(product) {
+  if (!product) return '';
+  return String(product.try_on_model_url || product.dimensions?.model3dUrl || '').trim();
 }
 
 /**
- * Determines whether a store product is enabled for 3D Virtual Try-On.
- * For the first implementation, only Frame 001 is mapped to /models/frame-001.glb.
+ * Returns Virtual Try-On & 3D Viewer configuration ONLY when a product has
+ * an admin-uploaded 3D GLB model URL (or explicit env override).
  */
 export function getTryOnConfigForProduct(product) {
   if (!product) return null;
 
-  const customSlug = normalizeToken(import.meta.env?.VITE_TRYON_PRODUCT_SLUG || '');
-  const slug = normalizeToken(product.slug);
-  const sku = normalizeToken(product.sku);
-  const name = normalizeToken(product.name);
+  const uploadedModelUrl = getProductModel3dUrl(product);
+  const customSlug = String(import.meta.env?.VITE_TRYON_PRODUCT_SLUG || '')
+    .trim()
+    .toLowerCase();
+  const matchesEnvOverride =
+    Boolean(customSlug) && String(product.slug || '').trim().toLowerCase() === customSlug;
 
-  const isFrame001 =
-    slug === 'frame-001' ||
-    sku === 'frame-001' ||
-    name === 'frame-001' ||
-    name.includes('frame-001') ||
-    (customSlug && slug === customSlug) ||
-    product.try_on_model_url === FRAME_001_TRYON.modelUrl;
-
-  if (!isFrame001) return null;
+  const modelUrl = uploadedModelUrl || (matchesEnvOverride ? FRAME_001_TRYON.modelUrl : '');
+  if (!modelUrl) return null;
 
   return {
     ...FRAME_001_TRYON,
+    id: product.id || FRAME_001_TRYON.id,
+    name: product.name || FRAME_001_TRYON.name,
+    slug: product.slug || FRAME_001_TRYON.slug,
+    sku: product.sku || FRAME_001_TRYON.sku,
+    modelUrl,
     productName: product.name || FRAME_001_TRYON.name,
     productImage:
       product.product_images?.[0]?.image_url || FRAME_001_TRYON.fallbackImageUrl,

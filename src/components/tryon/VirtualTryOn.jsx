@@ -20,7 +20,7 @@ import { useCart } from '../../context/CartContext.jsx';
 import { FaceTracker } from './FaceTracker.js';
 import { GlassesModelScene } from './GlassesModel.js';
 import { TryOnControls } from './TryOnControls.jsx';
-import { DEFAULT_CALIBRATION, FRAME_001_TRYON } from './tryOnCatalog.js';
+import { DEFAULT_CALIBRATION, FRAME_001_TRYON, getProductModel3dUrl } from './tryOnCatalog.js';
 
 function getFriendlyCameraError(err) {
   const name = err?.name || '';
@@ -72,6 +72,7 @@ export function VirtualTryOn({ product = null, onClose = null, embedded = false 
   const [cartError, setCartError] = useState('');
 
   const productName = product?.name || FRAME_001_TRYON.name;
+  const activeModelUrl = getProductModel3dUrl(product) || FRAME_001_TRYON.modelUrl;
   const productImage =
     product?.product_images?.[0]?.image_url || FRAME_001_TRYON.fallbackImageUrl;
   const productPrice = product?.discounted_price;
@@ -237,7 +238,7 @@ export function VirtualTryOn({ product = null, onClose = null, embedded = false 
         if (!canvas) throw new Error('3D rendering canvas is unavailable.');
 
         const glassesScene = new GlassesModelScene(canvas, {
-          modelUrl: FRAME_001_TRYON.modelUrl,
+          modelUrl: activeModelUrl,
           onProgress: (pct) => {
             if (activeRunIdRef.current === runId) {
               setModelProgress(pct);
@@ -308,7 +309,7 @@ export function VirtualTryOn({ product = null, onClose = null, embedded = false 
         setErrorMessage(getFriendlyCameraError(err));
       }
     },
-    [calibration, stopEverything, syncRendererSize]
+    [activeModelUrl, calibration, stopEverything, syncRendererSize]
   );
 
   const handleSwitchCamera = useCallback(() => {

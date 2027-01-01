@@ -4,12 +4,14 @@ import {
   adminAddHoliday,
   adminCreateCategory,
   adminCreateProduct,
+  adminCreateProductModelUploadUrl,
   adminDeleteCategory,
   adminDeleteHoliday,
   adminDeleteLensCoating,
   adminDeleteLensOption,
   adminDeleteProduct,
   adminDeleteProductImage,
+  adminDeleteProductModel,
   adminGetDailyReport,
   adminGetPrescriptionSignedUrl,
   adminListAppointments,
@@ -26,6 +28,7 @@ import {
   adminModerateReview,
   adminResolveExploreReel,
   adminSaveDailyReport,
+  adminSaveProductModel,
   adminSetPrimaryImage,
   adminToggleReviewEligibility,
   adminUpdateAppointment,
@@ -36,6 +39,7 @@ import {
   adminUpdateProduct,
   adminUpdateSiteSettings,
   adminUploadProductImages,
+  adminUploadProductModel,
   adminUploadSiteMedia,
   adminUpsertAppointmentSlot,
   adminUpsertLensCoating,
@@ -44,7 +48,11 @@ import {
   getDashboardStats,
 } from '../controllers/adminController.js';
 import { requireAdmin, requireSupabaseAdminAuth } from '../middleware/auth.js';
-import { uploadProductImages, uploadSingleMedia } from '../middleware/upload.js';
+import {
+  uploadProductImages,
+  uploadProductModelFile,
+  uploadSingleMedia,
+} from '../middleware/upload.js';
 import { validateBody } from '../middleware/validate.js';
 
 const router = Router();
@@ -62,6 +70,11 @@ router.delete('/products/:id', adminDeleteProduct);
 router.post('/product-images', uploadProductImages, adminUploadProductImages);
 router.delete('/product-images/:id', adminDeleteProductImage);
 router.patch('/product-images/:id/primary', adminSetPrimaryImage);
+
+router.post('/product-3d-model/upload-url', adminCreateProductModelUploadUrl);
+router.post('/product-3d-model', uploadProductModelFile, adminUploadProductModel);
+router.patch('/products/:id/3d-model', adminSaveProductModel);
+router.delete('/products/:id/3d-model', adminDeleteProductModel);
 
 router.get('/categories', adminListCategories);
 router.post('/categories', adminCreateCategory);

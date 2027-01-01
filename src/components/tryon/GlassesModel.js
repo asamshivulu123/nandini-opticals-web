@@ -162,6 +162,22 @@ export class GlassesModelScene {
     this.templeL = model.getObjectByName('Temple_L') || null;
     if (this.templeR) this.templeR.rotation.y = this._smoothedTempleSpread;
     if (this.templeL) this.templeL.rotation.y = -this._smoothedTempleSpread;
+
+    // Auto-normalize any admin-uploaded GLB so its front width matches 0.140m (140mm)
+    // and sits horizontally centered at the nose bridge plane.
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    if (size.x > 0 && Math.abs(size.x - 0.14) > 0.015) {
+      const normScale = 0.14 / size.x;
+      model.scale.multiplyScalar(normScale);
+      model.position.set(
+        -center.x * normScale,
+        -center.y * normScale,
+        -box.max.z * normScale
+      );
+    }
+
     this.calibrationGroup.add(model);
     return model;
   }

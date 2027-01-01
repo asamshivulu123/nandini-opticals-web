@@ -3,6 +3,7 @@ import {
   ALLOWED_PRESCRIPTION_MIME_TYPES,
   MAX_PRESCRIPTION_FILE_SIZE_BYTES,
   MAX_PRODUCT_IMAGE_SIZE_BYTES,
+  MAX_PRODUCT_MODEL_SIZE_BYTES,
 } from '../../shared/index.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -36,6 +37,13 @@ export function hasValidFileMagicBytes(buffer, mimetype) {
   }
   if (mimetype === 'application/pdf') {
     return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  if (mimetype === 'model/gltf-binary' || mimetype === 'application/octet-stream') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'glTF' &&
+      buffer.readUInt32LE(4) === 2
+    );
   }
   return false;
 }
@@ -92,6 +100,32 @@ const singleMediaMulter = multer({
   },
 }).single('file');
 
+const productModelMulter = multer({
+  storage: memoryStorage,
+  limits: { fileSize: MAX_PRODUCT_MODEL_SIZE_BYTES, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ext = (file.originalname || '').toLowerCase();
+    const validExt = ext.endsWith('.glb');
+    const validMime = ['model/gltf-binary', 'application/octet-stream', ''].includes(file.mimetype);
+    if (!validExt && !validMime) {
+      return cb(new AppError('Only .glb 3D model files are allowed.', 400, 'INVALID_FILE_TYPE'));
+    }
+    cb(null, true);
+  },
+}).single('model');
+
+function validateUploadedGlb(req, res, next) {
+  const file = req.file;
+  if (!file) return next();
+  if (!hasValidFileMagicBytes(file.buffer, 'model/gltf-binary')) {
+    return next(
+      new AppError('Uploaded file is not a valid binary GLB (glTF 2.0) model.', 400, 'INVALID_FILE_CONTENT')
+    );
+  }
+  return next();
+}
+
 export const uploadPrescriptionFile = [prescriptionMulter, validateUploadedBuffers];
 export const uploadProductImages = [productImagesMulter, validateUploadedBuffers];
 export const uploadSingleMedia = [singleMediaMulter, validateUploadedBuffers];
+export const uploadProductModelFile = [productModelMulter, validateUploadedGlb];
