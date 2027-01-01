@@ -1,7 +1,25 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { Box, CheckCircle2, ExternalLink, Plus, Star, Trash2, Upload, X } from 'lucide-react';
-import { DEFAULT_FRAME_SHAPES, MAX_PRODUCT_MODEL_SIZE_BYTES, formatINR } from '../../../shared/index.js';
+import {
+  Box,
+  CheckCircle2,
+  ExternalLink,
+  Film,
+  Link2,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  DEFAULT_FRAME_SHAPES,
+  MAX_PRODUCT_MODEL_SIZE_BYTES,
+  MAX_PRODUCT_VIDEO_SIZE_BYTES,
+  formatINR,
+} from '../../../shared/index.js';
 import { Badge, Button } from '../../ui/index.js';
+import { getFramedImageStyle, normalizeFramedMedia } from '../../utils/mediaFrame.js';
+import { ImageFrameEditor } from '../components/ImageFrameEditor.jsx';
 import { adminApi } from '../services/api.js';
 import { prepareImageForUpload } from '../utils/imageUpload.js';
 
@@ -61,6 +79,12 @@ export default function Products() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [slotFiles, setSlotFiles] = useState([null, null, null]);
   const [slotPreviews, setSlotPreviews] = useState([null, null, null]);
+  const [slotExternalUrls, setSlotExternalUrls] = useState(['', '', '']);
+  const [slotImageFrames, setSlotImageFrames] = useState([
+    normalizeFramedMedia(''),
+    normalizeFramedMedia(''),
+    normalizeFramedMedia(''),
+  ]);
   const [editingImages, setEditingImages] = useState([]);
   const [uploadingSlot, setUploadingSlot] = useState(null);
   const [slotAck, setSlotAck] = useState({});
@@ -69,6 +93,12 @@ export default function Products() {
   const [existingModelUrl, setExistingModelUrl] = useState('');
   const [uploadingModel, setUploadingModel] = useState(false);
   const [modelAck, setModelAck] = useState('');
+  const [videoFile, setVideoFile] = useState(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+  const [existingVideoUrl, setExistingVideoUrl] = useState('');
+  const [externalVideoInput, setExternalVideoInput] = useState('');
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [videoAck, setVideoAck] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -112,6 +142,12 @@ export default function Products() {
     };
   }, [modelPreviewUrl]);
 
+  useEffect(() => {
+    return () => {
+      if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    };
+  }, [videoPreviewUrl]);
+
   const clearSelectedFiles = () => {
     setSlotPreviews((prev) => {
       prev.forEach((p) => {
@@ -120,6 +156,7 @@ export default function Products() {
       return [null, null, null];
     });
     setSlotFiles([null, null, null]);
+    setSlotExternalUrls(['', '', '']);
     setSlotAck({});
     setModelFile(null);
     setModelPreviewUrl((prev) => {
@@ -127,13 +164,26 @@ export default function Products() {
       return '';
     });
     setModelAck('');
+    setVideoFile(null);
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setVideoAck('');
   };
 
   const openCreate = () => {
     setEditingId(null);
     setForm({ ...INITIAL_FORM, categoryId: categories[0]?.id || '' });
     setEditingImages([]);
+    setSlotImageFrames([
+      normalizeFramedMedia(''),
+      normalizeFramedMedia(''),
+      normalizeFramedMedia(''),
+    ]);
     setExistingModelUrl('');
+    setExistingVideoUrl('');
+    setExternalVideoInput('');
     clearSelectedFiles();
     setError('');
     setModalOpen(true);
@@ -170,7 +220,12 @@ export default function Products() {
       (a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)
     );
     setEditingImages(sortedImgs);
+    const savedFrames = Array.isArray(p.dimensions?.imageFrames) ? p.dimensions.imageFrames : [];
+    setSlotImageFrames([0, 1, 2].map((i) => normalizeFramedMedia(savedFrames[i] || '')));
     setExistingModelUrl(p.try_on_model_url || p.dimensions?.model3dUrl || '');
+    const vUrl = p.try_on_video_url || p.dimensions?.videoUrl || '';
+    setExistingVideoUrl(vUrl);
+    setExternalVideoInput(vUrl);
     clearSelectedFiles();
     setError('');
     setModalOpen(true);
@@ -274,6 +329,192 @@ export default function Products() {
       return '';
     });
     setModelAck('');
+  };
+
+  const uploadProductVideo = async (productId, file) => {
+    try {
+      const signRes = await adminApi.post('/admin/product-video/upload-url', {
+        productId,
+        mimeType: file.type,
+      });
+      const { signedUrl, path, publicUrl } = signRes.data?.data || {};
+      if (signedUrl && publicUrl) {
+        const putRes = await fetch(signedUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type || 'video/mp4' },
+          body: file,
+        });
+        if (putRes.ok) {
+          const saveRes = await adminApi.patch(`/admin/products/${productId}/video`, {
+            videoUrl: publicUrl,
+            videoPath: path,
+          });
+          return saveRes.data?.data?.try_on_video_url || publicUrl;
+        }
+      }
+    } catch {
+      // Fallback to direct multipart upload
+    }
+
+    const fd = new FormData();
+    fd.append('productId', productId);
+    fd.append('video', file);
+    const res = await adminApi.post('/admin/product-video', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+    return res.data?.data?.try_on_video_url || '';
+  };
+
+  const handleVideoFileChange = async (file) => {
+    if (!file) return;
+    setError('');
+    if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)) {
+      setError('Please select an MP4 or WebM video file.');
+      return;
+    }
+    if (file.size > MAX_PRODUCT_VIDEO_SIZE_BYTES) {
+      setError('Product video must be under 25 MB.');
+      return;
+    }
+
+    if (editingId) {
+      setUploadingVideo(true);
+      try {
+        const url = await uploadProductVideo(editingId, file);
+        setExistingVideoUrl(url);
+        setExternalVideoInput(url);
+        setVideoAck('Video Uploaded');
+        await loadData();
+      } catch (err) {
+        setError(err.message || 'Video upload failed.');
+      } finally {
+        setUploadingVideo(false);
+      }
+      return;
+    }
+
+    const preview = URL.createObjectURL(file);
+    setVideoFile(file);
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return preview;
+    });
+    setVideoAck('Ready on Save');
+  };
+
+  const handleSaveExternalVideo = async () => {
+    const clean = externalVideoInput.trim();
+    if (!clean) return;
+    if (!/^https?:\/\//i.test(clean)) {
+      setError('Video URL must start with http:// or https://');
+      return;
+    }
+    setError('');
+    if (editingId) {
+      setUploadingVideo(true);
+      try {
+        const res = await adminApi.patch(`/admin/products/${editingId}/video`, {
+          videoUrl: clean,
+          videoPath: '',
+        });
+        setExistingVideoUrl(res.data?.data?.try_on_video_url || clean);
+        setVideoAck('Video Link Saved');
+        await loadData();
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setUploadingVideo(false);
+      }
+    } else {
+      setExistingVideoUrl(clean);
+      setVideoAck('Link Ready on Save');
+    }
+  };
+
+  const handleRemoveVideo = async () => {
+    setError('');
+    if (editingId && existingVideoUrl) {
+      setUploadingVideo(true);
+      try {
+        await adminApi.delete(`/admin/products/${editingId}/video`);
+        setExistingVideoUrl('');
+        setExternalVideoInput('');
+        setVideoAck('');
+        await loadData();
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setUploadingVideo(false);
+      }
+      return;
+    }
+    setVideoFile(null);
+    setExistingVideoUrl('');
+    setExternalVideoInput('');
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setVideoAck('');
+  };
+
+  const handleSlotExternalUrlApply = async (slotIndex) => {
+    const url = (slotExternalUrls[slotIndex] || '').trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) {
+      setError('External image link must start with http:// or https://');
+      return;
+    }
+    setError('');
+
+    if (editingId) {
+      setUploadingSlot(slotIndex);
+      try {
+        const existingInSlot = getSlotExistingImage(slotIndex);
+        const makePrimary = slotIndex === 0 || editingImages.length === 0;
+        const res = await adminApi.post('/admin/product-images/external', {
+          productId: editingId,
+          imageUrl: url,
+          sortOrder: slotIndex,
+          isPrimary: makePrimary,
+          altText: PHOTO_SLOTS[slotIndex]?.label || 'Frame image',
+        });
+        const uploadedRow = res.data?.data;
+        if (existingInSlot && uploadedRow) {
+          await adminApi.delete(`/admin/product-images/${existingInSlot.id}`).catch(() => {});
+        }
+        if (uploadedRow) {
+          setEditingImages((prev) => {
+            const filtered = existingInSlot ? prev.filter((x) => x.id !== existingInSlot.id) : prev;
+            const base = makePrimary ? filtered.map((x) => ({ ...x, is_primary: false })) : filtered;
+            return [...base, uploadedRow].sort(
+              (a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)
+            );
+          });
+          setSlotAck((prev) => ({ ...prev, [slotIndex]: 'External URL Saved' }));
+          await loadData();
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setUploadingSlot(null);
+      }
+      return;
+    }
+
+    setSlotFiles((prev) => {
+      const next = [...prev];
+      next[slotIndex] = null;
+      return next;
+    });
+    setSlotPreviews((prev) => {
+      const next = [...prev];
+      if (next[slotIndex]?.url) URL.revokeObjectURL(next[slotIndex].url);
+      next[slotIndex] = { name: 'External URL', url };
+      return next;
+    });
+    setSlotAck((prev) => ({ ...prev, [slotIndex]: 'Link Ready on Save' }));
   };
 
   const uploadSingleSlotImage = async (productId, file, slotIndex, isPrimary) => {
@@ -420,6 +661,15 @@ export default function Products() {
           lensWidth: form.lensWidth,
           bridgeWidth: form.bridgeWidth,
           templeLength: form.templeLength,
+          imageFrames: slotImageFrames.map((f, idx) =>
+            normalizeFramedMedia({
+              ...f,
+              url:
+                editingId
+                  ? getSlotExistingImage(idx)?.image_url || f.url
+                  : slotPreviews[idx]?.url || slotExternalUrls[idx] || f.url,
+            })
+          ),
         },
         originalPrice: Number(form.originalPrice),
         discountedPrice: Number(form.discountedPrice),
@@ -442,12 +692,12 @@ export default function Products() {
 
       let uploadedCount = 0;
       let uploadedGlb = false;
+      let uploadedVid = false;
       if (savedProductId) {
-        const hasAnySlotFile = slotFiles.some(Boolean);
-        if (hasAnySlotFile) {
-          for (let i = 0; i < slotFiles.length; i += 1) {
-            const file = slotFiles[i];
-            if (!file) continue;
+        for (let i = 0; i < 3; i += 1) {
+          const file = slotFiles[i];
+          const extUrl = (slotExternalUrls[i] || '').trim();
+          if (file) {
             const row = await uploadSingleSlotImage(
               savedProductId,
               file,
@@ -455,19 +705,38 @@ export default function Products() {
               uploadedCount === 0 && i === 0
             );
             if (row) uploadedCount += 1;
+          } else if (extUrl && !editingId) {
+            const res = await adminApi.post('/admin/product-images/external', {
+              productId: savedProductId,
+              imageUrl: extUrl,
+              sortOrder: i,
+              isPrimary: uploadedCount === 0 && i === 0,
+              altText: PHOTO_SLOTS[i]?.label || 'Frame image',
+            });
+            if (res.data?.data) uploadedCount += 1;
           }
         }
         if (modelFile) {
           await uploadProductGlbModel(savedProductId, modelFile);
           uploadedGlb = true;
         }
+        if (videoFile) {
+          await uploadProductVideo(savedProductId, videoFile);
+          uploadedVid = true;
+        } else if (externalVideoInput.trim() && !editingId) {
+          await adminApi.patch(`/admin/products/${savedProductId}/video`, {
+            videoUrl: externalVideoInput.trim(),
+            videoPath: '',
+          });
+          uploadedVid = true;
+        }
       }
 
       clearSelectedFiles();
       setModalOpen(false);
       setStatusMsg(
-        uploadedCount > 0 || uploadedGlb
-          ? `Frame saved${uploadedCount > 0 ? `, ${uploadedCount} image(s) uploaded` : ''}${uploadedGlb ? ', 3D GLB attached' : ''}.`
+        uploadedCount > 0 || uploadedGlb || uploadedVid
+          ? `Frame saved${uploadedCount > 0 ? `, ${uploadedCount} image(s)` : ''}${uploadedGlb ? ', 3D GLB' : ''}${uploadedVid ? ', video' : ''}.`
           : 'Frame saved successfully.'
       );
       setTimeout(() => setStatusMsg(''), 4000);
@@ -601,6 +870,9 @@ export default function Products() {
                         </button>
                         {(p.try_on_model_url || p.dimensions?.model3dUrl) && (
                           <Badge tone="gold">3D + Try-On</Badge>
+                        )}
+                        {(p.try_on_video_url || p.dimensions?.videoUrl) && (
+                          <Badge tone="navy">Video</Badge>
                         )}
                       </div>
                     </td>
@@ -935,6 +1207,10 @@ export default function Products() {
                     const existing = editingId ? getSlotExistingImage(slot.index) : null;
                     const localPreview = !editingId ? slotPreviews[slot.index] : null;
                     const previewUrl = existing?.image_url || localPreview?.url || '';
+                    const frameMeta = normalizeFramedMedia({
+                      ...slotImageFrames[slot.index],
+                      url: previewUrl,
+                    });
                     const isUploadingThis = uploadingSlot === slot.index;
                     const ack = slotAck[slot.index];
 
@@ -961,7 +1237,8 @@ export default function Products() {
                               <img
                                 src={previewUrl}
                                 alt={slot.label}
-                                className="h-full w-full object-cover object-center"
+                                style={getFramedImageStyle(frameMeta)}
+                                className="h-full w-full"
                               />
                               <div className="absolute right-1.5 top-1.5 flex gap-1">
                                 {existing && !existing.is_primary && (
@@ -993,10 +1270,97 @@ export default function Products() {
                           ) : (
                             <div className="flex h-full flex-col items-center justify-center text-center p-2 text-[#4B5563]">
                               <Upload size={18} className="text-[#C9A227]" />
-                              <span className="mt-1 text-[11px]">No photo yet</span>
+                              <span className="mt-1 text-[11px]">Upload or paste URL</span>
                             </div>
                           )}
                         </div>
+
+                        {/* External Image URL Input */}
+                        <div className="flex gap-1">
+                          <div className="relative flex-1">
+                            <Link2 size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#4B5563]" />
+                            <input
+                              type="url"
+                              placeholder="External image URL"
+                              value={slotExternalUrls[slot.index]}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSlotExternalUrls((prev) => {
+                                  const next = [...prev];
+                                  next[slot.index] = val;
+                                  return next;
+                                });
+                              }}
+                              className="h-8 w-full rounded-[6px] border border-[#E5E7EB] pl-6 pr-2 text-[11px]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isUploadingThis || !slotExternalUrls[slot.index]?.trim()}
+                            onClick={() => handleSlotExternalUrlApply(slot.index)}
+                            className="h-8 rounded-[6px] border border-[#E5E7EB] bg-[#F7F8FA] px-2 text-[11px] font-semibold text-[#14213D] hover:border-[#14213D] disabled:opacity-40 cursor-pointer"
+                          >
+                            Use
+                          </button>
+                        </div>
+
+                        {/* Frame Position/Zoom Adjustment when image present */}
+                        {previewUrl && (
+                          <div className="grid grid-cols-3 gap-1.5 rounded-[6px] bg-[#F7F8FA] p-1.5 text-[10px]">
+                            <label className="block">
+                              <span className="text-[#4B5563]">X {frameMeta.focalX}%</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={frameMeta.focalX}
+                                onChange={(e) =>
+                                  setSlotImageFrames((prev) => {
+                                    const next = [...prev];
+                                    next[slot.index] = { ...frameMeta, focalX: Number(e.target.value) };
+                                    return next;
+                                  })
+                                }
+                                className="w-full accent-[#14213D]"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[#4B5563]">Y {frameMeta.focalY}%</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={frameMeta.focalY}
+                                onChange={(e) =>
+                                  setSlotImageFrames((prev) => {
+                                    const next = [...prev];
+                                    next[slot.index] = { ...frameMeta, focalY: Number(e.target.value) };
+                                    return next;
+                                  })
+                                }
+                                className="w-full accent-[#14213D]"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[#4B5563]">Zoom {frameMeta.zoom.toFixed(1)}x</span>
+                              <input
+                                type="range"
+                                min={0.85}
+                                max={2.0}
+                                step={0.05}
+                                value={frameMeta.zoom}
+                                onChange={(e) =>
+                                  setSlotImageFrames((prev) => {
+                                    const next = [...prev];
+                                    next[slot.index] = { ...frameMeta, zoom: Number(e.target.value) };
+                                    return next;
+                                  })
+                                }
+                                className="w-full accent-[#14213D]"
+                              />
+                            </label>
+                          </div>
+                        )}
 
                         <label className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 text-xs font-semibold text-[#14213D] hover:border-[#14213D]">
                           <Upload size={13} />
@@ -1115,6 +1479,109 @@ export default function Products() {
                       <span className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700">
                         <CheckCircle2 size={12} />
                         {modelAck}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Product Video (Upload MP4/WebM or External Video Link) */}
+              <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#14213D]">
+                      <Film size={14} className="text-[#C9A227]" />
+                      Product Showcase Video (MP4 / WebM or External Video Link)
+                    </p>
+                    <p className="text-[11px] text-[#4B5563]">
+                      Customers can watch this video right inside the product gallery alongside photos and 3D Mode.
+                    </p>
+                  </div>
+                  {(existingVideoUrl || videoPreviewUrl) && (
+                    <Badge tone="navy">Video Attached</Badge>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 items-center">
+                  <div className="sm:col-span-7">
+                    {videoPreviewUrl || existingVideoUrl ? (
+                      <div className="overflow-hidden rounded-[10px] border border-[#E5E7EB] bg-black">
+                        <video
+                          src={videoPreviewUrl || existingVideoUrl}
+                          controls
+                          muted
+                          playsInline
+                          className="h-48 w-full object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex h-36 flex-col items-center justify-center rounded-[10px] border border-dashed border-[#E5E7EB] bg-white p-4 text-center text-[#4B5563]">
+                        <Film size={24} className="text-[#C9A227]" />
+                        <p className="mt-2 text-xs font-medium text-[#14213D]">
+                          No product video added yet
+                        </p>
+                        <p className="mt-0.5 text-[11px]">
+                          Upload MP4/WebM (max 25 MB) or paste an external video URL.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-5 flex flex-col gap-2.5">
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        placeholder="https://.../frame-video.mp4"
+                        value={externalVideoInput}
+                        onChange={(e) => setExternalVideoInput(e.target.value)}
+                        className="h-9 flex-1 rounded-[8px] border border-[#E5E7EB] bg-white px-2.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingVideo || !externalVideoInput.trim()}
+                        onClick={handleSaveExternalVideo}
+                        className="h-9 rounded-[8px] border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#14213D] hover:border-[#14213D] disabled:opacity-40 cursor-pointer"
+                      >
+                        Use Link
+                      </button>
+                    </div>
+
+                    <label className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-[#14213D] bg-[#14213D] px-3 text-xs font-semibold text-white hover:bg-[#1d2e54]">
+                      <Upload size={14} />
+                      {uploadingVideo
+                        ? 'Uploading Video...'
+                        : existingVideoUrl || videoPreviewUrl
+                        ? 'Replace Video File'
+                        : 'Upload Video (MP4/WebM)'}
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime"
+                        disabled={uploadingVideo}
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          await handleVideoFileChange(file);
+                        }}
+                      />
+                    </label>
+
+                    {(existingVideoUrl || videoPreviewUrl) && (
+                      <button
+                        type="button"
+                        disabled={uploadingVideo}
+                        onClick={handleRemoveVideo}
+                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                        Remove Video
+                      </button>
+                    )}
+
+                    {videoAck && (
+                      <span className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700">
+                        <CheckCircle2 size={12} />
+                        {videoAck}
                       </span>
                     )}
                   </div>

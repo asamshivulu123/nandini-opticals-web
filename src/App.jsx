@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useLayoutEffect } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect } from 'react';
 import { AuthenticateWithRedirectCallback, ClerkProvider } from '@clerk/react';
 import { MotionConfig } from 'framer-motion';
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -125,11 +125,31 @@ function ClerkRouterProvider({ children }) {
   );
 }
 
+function RoutePrefetcher() {
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const prefetch = () => {
+      import('./pages/Products.jsx').catch(() => {});
+      import('./pages/ProductDetails.jsx').catch(() => {});
+      import('./pages/BookEyeTest.jsx').catch(() => {});
+      import('./pages/VirtualTryOnPage.jsx').catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(prefetch, { timeout: 2500 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(prefetch, 1200);
+    return () => clearTimeout(timer);
+  }, []);
+  return null;
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <ScrollToTop />
+        <RoutePrefetcher />
         <ClerkRouterProvider>
           <Suspense fallback={<PageLoader />}>
             <Routes>

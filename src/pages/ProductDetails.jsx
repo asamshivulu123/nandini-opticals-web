@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
+  Film,
   Glasses,
   Heart,
   Ruler,
@@ -48,6 +49,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
+import { getFramedImageStyle } from '../utils/mediaFrame.js';
 
 export default function ProductDetails() {
   const { slug } = useParams();
@@ -250,6 +252,13 @@ export default function ProductDetails() {
   const isTe = i18n.language === 'te';
   const title = isTe && product.name_te ? product.name_te : product.name;
   const tryOnConfig = getTryOnConfigForProduct(product);
+  const productVideoUrl = String(
+    product.try_on_video_url || product.dimensions?.videoUrl || ''
+  ).trim();
+  const imageFrames = Array.isArray(product.dimensions?.imageFrames)
+    ? product.dimensions.imageFrames
+    : [];
+  const hasGallerySidebar = images.length > 1 || Boolean(tryOnConfig) || Boolean(productVideoUrl);
   const description =
     (isTe && product.description_te ? product.description_te : product.description) ||
     product.short_description;
@@ -315,10 +324,10 @@ export default function ProductDetails() {
         <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-12">
           {/* Left: Gallery */}
           <div className="lg:col-span-7">
-            {/* Mobile Swipeable Gallery / 3D View */}
+            {/* Mobile Swipeable Gallery / 3D View / Video */}
             <div className="space-y-2.5 lg:hidden">
-              {tryOnConfig && (
-                <div className="flex items-center justify-between gap-2">
+              {(tryOnConfig || productVideoUrl) && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] p-1 text-xs font-semibold">
                     <button
                       type="button"
@@ -331,31 +340,61 @@ export default function ProductDetails() {
                     >
                       Photos
                     </button>
+                    {productVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('video')}
+                        className={`inline-flex items-center gap-1 rounded-[8px] px-3 py-1.5 transition-colors cursor-pointer ${
+                          viewMode === 'video'
+                            ? 'bg-[#14213D] text-[#C9A227]'
+                            : 'text-[#4B5563] hover:text-[#14213D]'
+                        }`}
+                      >
+                        <Film size={13} />
+                        Video
+                      </button>
+                    )}
+                    {tryOnConfig && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('3d')}
+                        className={`inline-flex items-center gap-1 rounded-[8px] px-3 py-1.5 transition-colors cursor-pointer ${
+                          viewMode === '3d'
+                            ? 'bg-[#14213D] text-[#C9A227]'
+                            : 'text-[#4B5563] hover:text-[#14213D]'
+                        }`}
+                      >
+                        <Box size={13} />
+                        3D Mode
+                      </button>
+                    )}
+                  </div>
+                  {tryOnConfig && (
                     <button
                       type="button"
-                      onClick={() => setViewMode('3d')}
-                      className={`inline-flex items-center gap-1 rounded-[8px] px-3 py-1.5 transition-colors cursor-pointer ${
-                        viewMode === '3d'
-                          ? 'bg-[#14213D] text-[#C9A227]'
-                          : 'text-[#4B5563] hover:text-[#14213D]'
-                      }`}
+                      onClick={() => setTryOnOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D] px-3.5 py-2 text-xs font-semibold text-[#C9A227] shadow-sm hover:bg-[#1d2e54] cursor-pointer"
                     >
-                      <Box size={13} />
-                      3D Mode
+                      <Glasses size={14} />
+                      Virtual Try-On
                     </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTryOnOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D] px-3.5 py-2 text-xs font-semibold text-[#C9A227] shadow-sm hover:bg-[#1d2e54] cursor-pointer"
-                  >
-                    <Glasses size={14} />
-                    Virtual Try-On
-                  </button>
+                  )}
                 </div>
               )}
 
-              {tryOnConfig && viewMode === '3d' ? (
+              {productVideoUrl && viewMode === 'video' ? (
+                <div className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-black">
+                  <video
+                    src={productVideoUrl}
+                    controls
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    className="aspect-[4/3] w-full object-contain"
+                  />
+                </div>
+              ) : tryOnConfig && viewMode === '3d' ? (
                 <div className="overflow-hidden rounded-[12px] border border-[#E5E7EB]">
                   <Suspense
                     fallback={
@@ -373,7 +412,7 @@ export default function ProductDetails() {
                 </div>
               ) : images.length > 0 ? (
                 <Swiper modules={[Pagination]} pagination={{ clickable: true }} className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA]">
-                  {images.map((img) => (
+                  {images.map((img, idx) => (
                     <SwiperSlide key={img.id}>
                       <div className="aspect-[4/3] w-full overflow-hidden">
                         <img
@@ -382,6 +421,7 @@ export default function ProductDetails() {
                           loading="eager"
                           fetchPriority="high"
                           decoding="async"
+                          style={imageFrames[idx] ? getFramedImageStyle(imageFrames[idx]) : undefined}
                           className="h-full w-full object-cover object-center"
                         />
                       </div>
@@ -395,9 +435,9 @@ export default function ProductDetails() {
               )}
             </div>
 
-            {/* Desktop Vertical Thumbnails + Zoomable Main View / 3D Mode */}
+            {/* Desktop Vertical Thumbnails + Zoomable Main View / Video / 3D Mode */}
             <div className="hidden lg:grid lg:grid-cols-12 lg:gap-4">
-              {(images.length > 1 || Boolean(tryOnConfig)) && (
+              {hasGallerySidebar && (
                 <div className="col-span-2 flex flex-col gap-3">
                   {images.map((img, idx) => (
                     <button
@@ -418,10 +458,28 @@ export default function ProductDetails() {
                         alt={img.alt_text || `${title} angle ${idx + 1}`}
                         loading="eager"
                         decoding="async"
+                        style={imageFrames[idx] ? getFramedImageStyle(imageFrames[idx]) : undefined}
                         className="aspect-square w-full object-cover object-center"
                       />
                     </button>
                   ))}
+                  {productVideoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setZoomed(false);
+                        setViewMode('video');
+                      }}
+                      className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-[10px] border-2 transition-all cursor-pointer ${
+                        viewMode === 'video'
+                          ? 'border-[#C9A227] bg-[#14213D] text-[#C9A227]'
+                          : 'border-[#E5E7EB] bg-[#F7F8FA] text-[#14213D] hover:border-[#14213D]'
+                      }`}
+                    >
+                      <Film size={22} />
+                      <span className="text-[11px] font-bold tracking-wide">Video</span>
+                    </button>
+                  )}
                   {tryOnConfig && (
                     <button
                       type="button"
@@ -447,40 +505,70 @@ export default function ProductDetails() {
                   if (viewMode === 'photos') setZoomed((z) => !z);
                 }}
                 className={`${
-                  images.length > 1 || Boolean(tryOnConfig) ? 'col-span-10' : 'col-span-12'
+                  hasGallerySidebar ? 'col-span-10' : 'col-span-12'
                 } relative overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] ${
                   viewMode === 'photos' ? 'cursor-zoom-in' : ''
                 }`}
               >
-                {tryOnConfig && viewMode === 'photos' && (
+                {(tryOnConfig || productVideoUrl) && viewMode === 'photos' && (
                   <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setZoomed(false);
-                        setViewMode('3d');
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#14213D] shadow-sm transition-transform hover:scale-[1.02] cursor-pointer"
-                    >
-                      <Box size={14} className="text-[#C9A227]" />
-                      3D Mode
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTryOnOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D] px-4 py-2 text-xs font-semibold text-[#C9A227] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#1d2e54] cursor-pointer"
-                    >
-                      <Glasses size={15} />
-                      Virtual Try-On
-                    </button>
+                    {productVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setZoomed(false);
+                          setViewMode('video');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#14213D] shadow-sm transition-transform hover:scale-[1.02] cursor-pointer"
+                      >
+                        <Film size={14} className="text-[#C9A227]" />
+                        Video
+                      </button>
+                    )}
+                    {tryOnConfig && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setZoomed(false);
+                            setViewMode('3d');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#14213D] shadow-sm transition-transform hover:scale-[1.02] cursor-pointer"
+                        >
+                          <Box size={14} className="text-[#C9A227]" />
+                          3D Mode
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTryOnOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D] px-4 py-2 text-xs font-semibold text-[#C9A227] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#1d2e54] cursor-pointer"
+                        >
+                          <Glasses size={15} />
+                          Virtual Try-On
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
 
-                {tryOnConfig && viewMode === '3d' ? (
+                {productVideoUrl && viewMode === 'video' ? (
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-black">
+                    <video
+                      src={productVideoUrl}
+                      controls
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                ) : tryOnConfig && viewMode === '3d' ? (
                   <Suspense
                     fallback={
                       <div className="flex aspect-[4/3] items-center justify-center bg-[#F7F8FA]">
@@ -502,6 +590,9 @@ export default function ProductDetails() {
                       loading="eager"
                       fetchPriority="high"
                       decoding="async"
+                      style={
+                        imageFrames[activeIdx] ? getFramedImageStyle(imageFrames[activeIdx]) : undefined
+                      }
                       className={`h-full w-full object-cover object-center transition-transform duration-300 ${
                         zoomed ? 'scale-125 cursor-zoom-out' : 'hover:scale-105'
                       }`}

@@ -123,3 +123,72 @@ export async function uploadProductModelBuffer(supabase, productId, buffer) {
     publicUrl: data.publicUrl,
   };
 }
+
+export const PRODUCT_VIDEOS_BUCKET = 'product-videos';
+
+export async function ensureProductVideosBucket(supabase) {
+  const { data: existing } = await supabase.storage.getBucket(PRODUCT_VIDEOS_BUCKET);
+  if (existing) return existing;
+
+  const { data, error } = await supabase.storage.createBucket(PRODUCT_VIDEOS_BUCKET, {
+    public: true,
+    fileSizeLimit: 26214400,
+    allowedMimeTypes: ['video/mp4', 'video/webm', 'video/quicktime'],
+  });
+  if (error && !String(error.message || '').toLowerCase().includes('already exists')) {
+    throw new AppError(`Unable to initialize video storage: ${error.message}`, 500, 'STORAGE_ERROR');
+  }
+  return data;
+}
+
+export async function createProductVideoSignedUpload(supabase, productId, mimeType = 'video/mp4') {
+  await ensureProductVideosBucket(supabase);
+  const ext = mimeType === 'video/webm' ? '.webm' : '.mp4';
+  const filePath = `products/${productId}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+  const { data, error } = await supabase.storage
+    .from(PRODUCT_VIDEOS_BUCKET)
+    .createSignedUploadUrl(filePath);
+
+  if (error) {
+    throw new AppError(`Failed to prepare video upload: ${error.message}`, 500, 'UPLOAD_URL_FAILED');
+  }
+
+  const { data: pub } = supabase.storage.from(PRODUCT_VIDEOS_BUCKET).getPublicUrl(filePath);
+  return {
+    path: filePath,
+    token: data.token,
+    signedUrl: data.signedUrl,
+    publicUrl: pub.publicUrl,
+  };
+}
+
+export async function uploadProductVideoBuffer(supabase, productId, file) {
+  await ensureProductVideosBucket(supabase);
+  const ext = file.mimetype === 'video/webm' ? '.webm' : '.mp4';
+  const filePath = `products/${productId}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+
+  const { error } = await supabase.storage
+    .from(PRODUCT_VIDEOS_BUCKET)
+    .upload(filePath, file.buffer, {
+      contentType: file.mimetype || 'video/mp4',
+      upsert: false,
+    });
+
+  if (error) {
+    throw new AppError(`Product video upload failed: ${error.message}`, 500, 'UPLOAD_FAILED');
+  }
+
+  const { data } = supabase.storage.from(PRODUCT_VIDEOS_BUCKET).getPublicUrl(filePath);
+  return {
+    storagePath: filePath,
+    publicUrl: data.publicUrl,
+  };
+}
+
+export function extractPublicStoragePath(publicUrl, bucket) {
+  if (!publicUrl || !bucket) return '';
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const idx = String(publicUrl).indexOf(marker);
+  if (idx === -1) return '';
+  return decodeURIComponent(String(publicUrl).slice(idx + marker.length).split('?')[0]);
+}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, FileText } from 'lucide-react';
+import { ExternalLink, FileText, Trash2 } from 'lucide-react';
 import { Badge, Button } from '../../ui/index.js';
 import { adminApi } from '../services/api.js';
 
@@ -7,11 +7,15 @@ export default function Prescriptions() {
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = () => {
     adminApi
       .get('/admin/prescriptions')
       .then((res) => setList(res.data?.data || []))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
 
   const openSignedFile = async (id) => {
@@ -62,11 +66,25 @@ export default function Prescriptions() {
                 )}
               </div>
 
-              {p.submission_method === 'uploaded' && p.file_path && (
-                <Button variant="outline" size="sm" onClick={() => openSignedFile(p.id)}>
-                  <ExternalLink size={14} /> Open Private Document
-                </Button>
-              )}
+              <div className="flex items-center gap-2">
+                {p.submission_method === 'uploaded' && p.file_path && (
+                  <Button variant="outline" size="sm" onClick={() => openSignedFile(p.id)}>
+                    <ExternalLink size={14} /> Open Private Document
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm('Delete this prescription permanently from the database and storage?')) return;
+                    await adminApi.delete(`/admin/prescriptions/${p.id}`);
+                    load();
+                  }}
+                  title="Delete prescription permanently"
+                  className="rounded-[8px] border border-red-200 p-2 text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
             </div>
           ))
         )}

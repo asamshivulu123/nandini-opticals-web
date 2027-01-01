@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { BUSINESS_INFO, LENS_USAGES } from '../../shared/index.js';
 import { api } from '../services/api.js';
 import { isSupabaseReady, supabase } from '../services/supabase.js';
+import { normalizeFramedMedia, preloadImageUrls } from '../utils/mediaFrame.js';
 
 const SiteContext = createContext(null);
 
@@ -31,6 +32,7 @@ const DEFAULT_SETTINGS = {
     textTe: '2001 నుండి | సిరిసిల్లలో 25+ సంవత్సరాల నమ్మకమైన కంటి సంరక్షణ',
   },
   festival_banner: { enabled: false },
+  offer_banners: { enabled: false, autoplayMs: 4000, slides: [] },
   explore_reels: { items: [] },
   lens_usages: { items: [] },
   policies: {
@@ -66,6 +68,7 @@ export function SiteProvider({ children }) {
     business: { ...DEFAULT_SETTINGS.business, ...(cached?.settings?.business || {}) },
     announcement: { ...DEFAULT_SETTINGS.announcement, ...(cached?.settings?.announcement || {}) },
     festival_banner: { ...DEFAULT_SETTINGS.festival_banner, ...(cached?.settings?.festival_banner || {}) },
+    offer_banners: { ...DEFAULT_SETTINGS.offer_banners, ...(cached?.settings?.offer_banners || {}) },
     explore_reels: { ...DEFAULT_SETTINGS.explore_reels, ...(cached?.settings?.explore_reels || {}) },
     policies: { ...DEFAULT_SETTINGS.policies, ...(cached?.settings?.policies || {}) },
   }));
@@ -92,6 +95,10 @@ export function SiteProvider({ children }) {
         festival_banner: {
           ...DEFAULT_SETTINGS.festival_banner,
           ...(fetchedSettings.festival_banner || {}),
+        },
+        offer_banners: {
+          ...DEFAULT_SETTINGS.offer_banners,
+          ...(fetchedSettings.offer_banners || {}),
         },
         explore_reels: {
           ...DEFAULT_SETTINGS.explore_reels,
@@ -131,6 +138,25 @@ export function SiteProvider({ children }) {
   useEffect(() => {
     loadSiteData();
   }, [loadSiteData]);
+
+  // Preload critical site imagery (Hero slides, Top Offer slides, Categories, Store photos)
+  useEffect(() => {
+    const heroSlides = Array.isArray(sections.hero?.content?.heroImages)
+      ? sections.hero.content.heroImages.map((s) => normalizeFramedMedia(s).url)
+      : [];
+    const primaryHero = sections.hero?.content?.heroImageUrl ? [sections.hero.content.heroImageUrl] : [];
+    const offerSlides = Array.isArray(settings.offer_banners?.slides)
+      ? settings.offer_banners.slides.map((sl) => normalizeFramedMedia(sl.image || sl.imageUrl).url)
+      : [];
+    const categoryUrls = categories.map((c) => c.image_url).filter(Boolean);
+    const aboutUrls = [
+      sections.about?.content?.storeImageUrl,
+      sections.about?.content?.teamImageUrl,
+    ].filter(Boolean);
+
+    preloadImageUrls([...heroSlides, ...primaryHero, ...offerSlides], { highPriorityFirst: true });
+    preloadImageUrls([...categoryUrls, ...aboutUrls]);
+  }, [sections, settings.offer_banners, categories]);
 
   // Real-time storefront synchronization for products & site settings
   useEffect(() => {

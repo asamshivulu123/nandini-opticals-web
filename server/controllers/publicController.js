@@ -24,6 +24,7 @@ function enrichProduct(product) {
   return {
     ...product,
     try_on_model_url: product.try_on_model_url || product.dimensions?.model3dUrl || '',
+    try_on_video_url: product.try_on_video_url || product.dimensions?.videoUrl || '',
     product_images: images,
     discount_percent: calculateDiscountPercent(product.original_price, product.discounted_price),
   };

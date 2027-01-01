@@ -72,6 +72,18 @@ export default function Appointments() {
                     {st}
                   </Button>
                 ))}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm('Delete this appointment permanently from the database?')) return;
+                    await adminApi.delete(`/admin/appointments/${a.id}`);
+                    load();
+                  }}
+                  title="Delete appointment permanently"
+                  className="rounded-[8px] border border-red-200 p-2 text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
             </div>
           ))

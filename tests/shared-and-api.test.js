@@ -637,6 +637,12 @@ test('hasValidFileMagicBytes rejects spoofed file content and accepts valid sign
   validGlb.writeUInt32LE(12, 8);
   assert.equal(hasValidFileMagicBytes(validGlb, 'model/gltf-binary'), true);
   assert.equal(hasValidFileMagicBytes(spoofedHtml, 'model/gltf-binary'), false);
+
+  const validMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+  const validWebm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
+  assert.equal(hasValidFileMagicBytes(validMp4, 'video/mp4'), true);
+  assert.equal(hasValidFileMagicBytes(validWebm, 'video/webm'), true);
+  assert.equal(hasValidFileMagicBytes(spoofedHtml, 'video/mp4'), false);
 });
 
 test('parseInstagramReelUrl blocks non-HTTPS l.instagram.com redirects and third-party mirror hosts', () => {

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   CalendarCheck,
+  CheckCircle2,
   ExternalLink,
   FileText,
   Film,
@@ -22,6 +23,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { BrandLogo } from '../../ui/index.js';
 import { useAdminAuth } from '../context/AdminAuthContext.jsx';
+import { subscribeAdminMutations } from '../services/api.js';
 
 const NAV_ITEMS = [
   { to: '/admin', label: 'Orders', icon: ShoppingBag, end: true },
@@ -43,6 +45,22 @@ export function AdminLayout() {
   useDocumentTitle('Admin Dashboard', 'Store administration for Nandini Opticals.', { noindex: true });
   const { adminProfile, signOut } = useAdminAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [adminToast, setAdminToast] = useState(null);
+
+  useEffect(() => {
+    let timer = null;
+    const unsubscribe = subscribeAdminMutations((event) => {
+      setAdminToast(event);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setAdminToast(null);
+      }, 3500);
+    });
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   const SidebarContent = () => (
     <div className="flex h-full flex-col bg-[#14213D] text-white">
@@ -144,6 +162,27 @@ export function AdminLayout() {
           <Outlet />
         </main>
       </div>
+
+      {adminToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 top-20 z-50 flex items-center gap-2.5 rounded-[12px] border border-emerald-200 bg-white px-4 py-3 text-sm font-semibold text-[#14213D] shadow-[0_12px_30px_rgba(20,33,61,0.16)]"
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+            <CheckCircle2 size={16} />
+          </span>
+          <span>{adminToast.message}</span>
+          <button
+            type="button"
+            onClick={() => setAdminToast(null)}
+            aria-label="Dismiss notification"
+            className="ml-1 text-[#4B5563] hover:text-[#14213D] cursor-pointer"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { calculateDiscountPercent, formatINR } from '../../../shared/index.js';
 import { Badge } from '../../ui/index.js';
+import { getFramedImageStyle } from '../../utils/mediaFrame.js';
 import { getTryOnConfigForProduct } from '../tryon/tryOnCatalog.js';
 
 export function ProductCard({ product, isWishlisted = false, onToggleWishlist, priority = false }) {
@@ -12,6 +13,12 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist, p
 
   const images = product.product_images || [];
   const currentImg = images[activeImageIdx]?.image_url || '';
+  const imageFrames = Array.isArray(product.dimensions?.imageFrames)
+    ? product.dimensions.imageFrames
+    : [];
+  const currentFrameStyle = imageFrames[activeImageIdx]
+    ? getFramedImageStyle(imageFrames[activeImageIdx])
+    : undefined;
   const discount =
     product.discount_percent ??
     calculateDiscountPercent(product.original_price, product.discounted_price);
@@ -50,6 +57,7 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist, p
               loading={priority ? 'eager' : 'lazy'}
               fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
+              style={currentFrameStyle}
               className="h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-105"
             />
           ) : (

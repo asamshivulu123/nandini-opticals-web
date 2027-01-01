@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { Badge, Button, StarRating } from '../../ui/index.js';
 import { adminApi } from '../services/api.js';
 
@@ -99,6 +100,18 @@ export default function Reviews() {
                 >
                   {r.is_verified_purchase ? 'Remove Verified Badge' : 'Mark Verified Purchase'}
                 </Button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm('Delete this review permanently from the database?')) return;
+                    await adminApi.delete(`/admin/reviews/${r.id}`);
+                    load();
+                  }}
+                  title="Delete review permanently"
+                  className="ml-auto inline-flex items-center gap-1 rounded-[8px] border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
               </div>
             </div>
           ))

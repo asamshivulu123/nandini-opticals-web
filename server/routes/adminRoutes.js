@@ -2,16 +2,23 @@ import { Router } from 'express';
 import { productInputSchema } from '../../shared/index.js';
 import {
   adminAddHoliday,
+  adminAddProductExternalImage,
   adminCreateCategory,
   adminCreateProduct,
   adminCreateProductModelUploadUrl,
+  adminCreateProductVideoUploadUrl,
+  adminDeleteAppointment,
   adminDeleteCategory,
+  adminDeleteContactEnquiry,
   adminDeleteHoliday,
   adminDeleteLensCoating,
   adminDeleteLensOption,
+  adminDeletePrescription,
   adminDeleteProduct,
   adminDeleteProductImage,
   adminDeleteProductModel,
+  adminDeleteProductVideo,
+  adminDeleteReview,
   adminGetDailyReport,
   adminGetPrescriptionSignedUrl,
   adminListAppointments,
@@ -29,6 +36,7 @@ import {
   adminResolveExploreReel,
   adminSaveDailyReport,
   adminSaveProductModel,
+  adminSaveProductVideo,
   adminSetPrimaryImage,
   adminToggleReviewEligibility,
   adminUpdateAppointment,
@@ -40,6 +48,7 @@ import {
   adminUpdateSiteSettings,
   adminUploadProductImages,
   adminUploadProductModel,
+  adminUploadProductVideo,
   adminUploadSiteMedia,
   adminUpsertAppointmentSlot,
   adminUpsertLensCoating,
@@ -51,6 +60,7 @@ import { requireAdmin, requireSupabaseAdminAuth } from '../middleware/auth.js';
 import {
   uploadProductImages,
   uploadProductModelFile,
+  uploadProductVideoFile,
   uploadSingleMedia,
 } from '../middleware/upload.js';
 import { validateBody } from '../middleware/validate.js';
@@ -68,6 +78,7 @@ router.patch('/products/:id', adminUpdateProduct);
 router.delete('/products/:id', adminDeleteProduct);
 
 router.post('/product-images', uploadProductImages, adminUploadProductImages);
+router.post('/product-images/external', adminAddProductExternalImage);
 router.delete('/product-images/:id', adminDeleteProductImage);
 router.patch('/product-images/:id/primary', adminSetPrimaryImage);
 
@@ -75,6 +86,11 @@ router.post('/product-3d-model/upload-url', adminCreateProductModelUploadUrl);
 router.post('/product-3d-model', uploadProductModelFile, adminUploadProductModel);
 router.patch('/products/:id/3d-model', adminSaveProductModel);
 router.delete('/products/:id/3d-model', adminDeleteProductModel);
+
+router.post('/product-video/upload-url', adminCreateProductVideoUploadUrl);
+router.post('/product-video', uploadProductVideoFile, adminUploadProductVideo);
+router.patch('/products/:id/video', adminSaveProductVideo);
+router.delete('/products/:id/video', adminDeleteProductVideo);
 
 router.get('/categories', adminListCategories);
 router.post('/categories', adminCreateCategory);
@@ -98,12 +114,15 @@ router.get('/reports/saved', adminListSavedDailyReports);
 
 router.get('/prescriptions', adminListPrescriptions);
 router.get('/prescriptions/:id/signed-url', adminGetPrescriptionSignedUrl);
+router.delete('/prescriptions/:id', adminDeletePrescription);
 
 router.get('/reviews', adminListReviews);
 router.patch('/reviews/:id', adminModerateReview);
+router.delete('/reviews/:id', adminDeleteReview);
 
 router.get('/appointments', adminListAppointments);
 router.patch('/appointments/:id', adminUpdateAppointment);
+router.delete('/appointments/:id', adminDeleteAppointment);
 router.post('/appointment-slots', adminUpsertAppointmentSlot);
 router.patch('/appointment-slots/:id', adminUpsertAppointmentSlot);
 router.post('/appointment-holidays', adminAddHoliday);
@@ -114,6 +133,7 @@ router.patch('/customers/:id/review-eligibility', adminToggleReviewEligibility);
 
 router.get('/contact-enquiries', adminListContactEnquiries);
 router.patch('/contact-enquiries/:id', adminUpdateContactEnquiry);
+router.delete('/contact-enquiries/:id', adminDeleteContactEnquiry);
 
 router.patch('/site-settings', adminUpdateSiteSettings);
 router.patch('/homepage-sections/:sectionKey', adminUpdateHomepageSection);

@@ -10,9 +10,13 @@ import {
 } from '../services/reportService.js';
 import {
   PRODUCT_MODELS_BUCKET,
+  PRODUCT_VIDEOS_BUCKET,
   createProductModelSignedUpload,
+  createProductVideoSignedUpload,
   createShortLivedPrescriptionUrl,
+  extractPublicStoragePath,
   uploadProductModelBuffer,
+  uploadProductVideoBuffer,
   uploadPublicBucketImage,
 } from '../services/storageService.js';
 import { AppError } from '../utils/AppError.js';
@@ -128,6 +132,7 @@ export const adminListProducts = asyncHandler(async (req, res) => {
   const enriched = (data || []).map((p) => ({
     ...p,
     try_on_model_url: p.try_on_model_url || p.dimensions?.model3dUrl || '',
+    try_on_video_url: p.try_on_video_url || p.dimensions?.videoUrl || '',
   }));
   res.json({ success: true, data: enriched });
 });
@@ -245,6 +250,11 @@ export const adminUpdateProduct = asyncHandler(async (req, res) => {
       ...updates.dimensions,
       ...(existingDims.model3dUrl ? { model3dUrl: existingDims.model3dUrl } : {}),
       ...(existingDims.model3dPath ? { model3dPath: existingDims.model3dPath } : {}),
+      ...(existingDims.videoUrl ? { videoUrl: existingDims.videoUrl } : {}),
+      ...(existingDims.videoPath ? { videoPath: existingDims.videoPath } : {}),
+      ...(updates.dimensions.imageFrames === undefined && existingDims.imageFrames
+        ? { imageFrames: existingDims.imageFrames }
+        : {}),
     };
   }
 
@@ -298,7 +308,11 @@ export const adminDeleteProduct = asyncHandler(async (req, res) => {
 
   const [{ data: imgs }, { data: prod }] = await Promise.all([
     supabase.from('product_images').select('storage_path').eq('product_id', id),
-    supabase.from('products').select('dimensions, try_on_model_path').eq('id', id).maybeSingle(),
+    supabase
+      .from('products')
+      .select('dimensions, try_on_model_path, try_on_video_path')
+      .eq('id', id)
+      .maybeSingle(),
   ]);
 
   const paths = (imgs || []).map((i) => i.storage_path).filter(Boolean);
@@ -309,6 +323,11 @@ export const adminDeleteProduct = asyncHandler(async (req, res) => {
   const modelPath = prod?.try_on_model_path || prod?.dimensions?.model3dPath;
   if (modelPath) {
     await supabase.storage.from(PRODUCT_MODELS_BUCKET).remove([modelPath]).catch(() => {});
+  }
+
+  const videoPath = prod?.try_on_video_path || prod?.dimensions?.videoPath;
+  if (videoPath) {
+    await supabase.storage.from(PRODUCT_VIDEOS_BUCKET).remove([videoPath]).catch(() => {});
   }
 
   const { error } = await supabase.from('products').delete().eq('id', id);
@@ -381,6 +400,39 @@ export const adminUploadProductImages = asyncHandler(async (req, res) => {
   invalidateCachePrefix('products:');
 
   res.status(201).json({ success: true, data: inserted });
+});
+
+export const adminAddProductExternalImage = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { productId, imageUrl, sortOrder = 0, isPrimary = false, altText = '' } = req.body || {};
+  if (!productId || !imageUrl) {
+    throw new AppError('productId and imageUrl are required', 400, 'VALIDATION_ERROR');
+  }
+  const cleanUrl = String(imageUrl).trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    throw new AppError('External image URL must start with http:// or https://', 400, 'VALIDATION_ERROR');
+  }
+
+  if (isPrimary) {
+    await supabase.from('product_images').update({ is_primary: false }).eq('product_id', productId);
+  }
+
+  const { data: row, error } = await supabase
+    .from('product_images')
+    .insert({
+      product_id: productId,
+      image_url: cleanUrl,
+      storage_path: '',
+      alt_text: altText || 'Frame image',
+      sort_order: Number(sortOrder || 0),
+      is_primary: Boolean(isPrimary),
+    })
+    .select('*')
+    .single();
+
+  if (error) throw new AppError(error.message, 400, 'IMAGE_SAVE_FAILED');
+  invalidateCachePrefix('products:');
+  res.status(201).json({ success: true, data: row });
 });
 
 export const adminDeleteProductImage = asyncHandler(async (req, res) => {
@@ -558,6 +610,132 @@ export const adminDeleteProductModel = asyncHandler(async (req, res) => {
   res.json({ success: true, data: updated });
 });
 
+async function persistProductVideo(supabase, productId, { videoUrl, videoPath }) {
+  const { data: existing, error: fetchErr } = await supabase
+    .from('products')
+    .select('*')
+    .eq('id', productId)
+    .maybeSingle();
+
+  if (fetchErr) throw new AppError(fetchErr.message, 500, 'DB_ERROR');
+  if (!existing) throw new AppError('Product not found', 404, 'NOT_FOUND');
+
+  const previousPath = existing.try_on_video_path || existing.dimensions?.videoPath || '';
+  const nextDims = { ...(existing.dimensions || {}) };
+  if (videoUrl) {
+    nextDims.videoUrl = videoUrl;
+    nextDims.videoPath = videoPath || '';
+  } else {
+    delete nextDims.videoUrl;
+    delete nextDims.videoPath;
+  }
+
+  const { data: updated, error: updateErr } = await supabase
+    .from('products')
+    .update({ dimensions: nextDims })
+    .eq('id', productId)
+    .select('*')
+    .single();
+
+  if (updateErr) throw new AppError(updateErr.message, 400, 'VIDEO_SAVE_FAILED');
+
+  if ('try_on_video_url' in existing || 'try_on_video_path' in existing) {
+    await supabase
+      .from('products')
+      .update({
+        try_on_video_url: videoUrl || '',
+        try_on_video_path: videoPath || '',
+      })
+      .eq('id', productId)
+      .catch(() => {});
+  }
+
+  if (previousPath && previousPath !== videoPath) {
+    await supabase.storage.from(PRODUCT_VIDEOS_BUCKET).remove([previousPath]).catch(() => {});
+  }
+
+  invalidateCachePrefix('products:');
+  return {
+    ...updated,
+    try_on_video_url: videoUrl || '',
+  };
+}
+
+export const adminCreateProductVideoUploadUrl = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { productId, mimeType } = req.body || {};
+  if (!productId) throw new AppError('productId is required', 400, 'VALIDATION_ERROR');
+
+  const uploadInfo = await createProductVideoSignedUpload(supabase, productId, mimeType);
+  res.json({ success: true, data: uploadInfo });
+});
+
+export const adminUploadProductVideo = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { productId } = req.body || {};
+  if (!productId) throw new AppError('productId is required', 400, 'VALIDATION_ERROR');
+  if (!req.file) throw new AppError('A video file (MP4/WebM) is required', 400, 'FILE_REQUIRED');
+
+  const { storagePath, publicUrl } = await uploadProductVideoBuffer(supabase, productId, req.file);
+  const updated = await persistProductVideo(supabase, productId, {
+    videoUrl: publicUrl,
+    videoPath: storagePath,
+  });
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'UPLOAD_PRODUCT_VIDEO',
+    entityType: 'product',
+    entityId: productId,
+    details: { videoUrl: publicUrl },
+  });
+
+  res.status(201).json({ success: true, data: updated });
+});
+
+export const adminSaveProductVideo = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+  const { videoUrl, videoPath = '' } = req.body || {};
+  if (!videoUrl || typeof videoUrl !== 'string') {
+    throw new AppError('videoUrl is required', 400, 'VALIDATION_ERROR');
+  }
+
+  const updated = await persistProductVideo(supabase, id, {
+    videoUrl: videoUrl.trim(),
+    videoPath: String(videoPath || '').trim(),
+  });
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'SAVE_PRODUCT_VIDEO',
+    entityType: 'product',
+    entityId: id,
+    details: { videoUrl: updated.try_on_video_url },
+  });
+
+  res.json({ success: true, data: updated });
+});
+
+export const adminDeleteProductVideo = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { id } = req.params;
+
+  const updated = await persistProductVideo(supabase, id, {
+    videoUrl: '',
+    videoPath: '',
+  });
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_PRODUCT_VIDEO',
+    entityType: 'product',
+    entityId: id,
+  });
+
+  res.json({ success: true, data: updated });
+});
+
 // Categories & Brands
 export const adminListCategories = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
@@ -616,11 +794,23 @@ export const adminUpdateCategory = asyncHandler(async (req, res) => {
 
 export const adminDeleteCategory = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
+  const { data: existing } = await supabase
+    .from('categories')
+    .select('id, image_url')
+    .eq('id', req.params.id)
+    .maybeSingle();
+
   const { error } = await supabase.from('categories').delete().eq('id', req.params.id);
   if (error) throw new AppError(error.message, 400, 'CATEGORY_DELETE_FAILED');
+
+  const storagePath = extractPublicStoragePath(existing?.image_url, 'site-media');
+  if (storagePath) {
+    await supabase.storage.from('site-media').remove([storagePath]).catch(() => {});
+  }
+
   invalidateCachePrefix('categories:');
   invalidateCachePrefix('products:');
-  res.json({ success: true, message: 'Category deleted' });
+  res.json({ success: true, message: 'Category permanently deleted' });
 });
 
 // Lens Options & Coatings
@@ -940,6 +1130,76 @@ export const adminModerateReview = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+export const adminDeleteReview = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('reviews').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'REVIEW_DELETE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_REVIEW',
+    entityType: 'review',
+    entityId: req.params.id,
+  });
+
+  res.json({ success: true, message: 'Review permanently deleted' });
+});
+
+export const adminDeletePrescription = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { data: existing } = await supabase
+    .from('prescriptions')
+    .select('id, file_path')
+    .eq('id', req.params.id)
+    .maybeSingle();
+
+  if (existing?.file_path) {
+    await supabase.storage.from('prescriptions').remove([existing.file_path]).catch(() => {});
+  }
+
+  const { error } = await supabase.from('prescriptions').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'PRESCRIPTION_DELETE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_PRESCRIPTION',
+    entityType: 'prescription',
+    entityId: req.params.id,
+  });
+
+  res.json({ success: true, message: 'Prescription permanently deleted' });
+});
+
+export const adminDeleteAppointment = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('appointments').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'APPOINTMENT_DELETE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_APPOINTMENT',
+    entityType: 'appointment',
+    entityId: req.params.id,
+  });
+
+  res.json({ success: true, message: 'Appointment permanently deleted' });
+});
+
+export const adminDeleteContactEnquiry = asyncHandler(async (req, res) => {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('contact_enquiries').delete().eq('id', req.params.id);
+  if (error) throw new AppError(error.message, 400, 'CONTACT_DELETE_FAILED');
+
+  await logAdminAction({
+    adminId: req.user.id,
+    action: 'DELETE_CONTACT_ENQUIRY',
+    entityType: 'contact_enquiry',
+    entityId: req.params.id,
+  });
+
+  res.json({ success: true, message: 'Enquiry permanently deleted' });
+});
+
 // Appointments & Slots & Holidays
 export const adminListAppointments = asyncHandler(async (req, res) => {
   const supabase = getSupabaseAdmin();
@@ -1082,6 +1342,7 @@ const ALLOWED_SITE_SETTING_KEYS = new Set([
   'business',
   'announcement',
   'festival_banner',
+  'offer_banners',
   'explore_reels',
   'policies',
   'lens_pricing_meta',

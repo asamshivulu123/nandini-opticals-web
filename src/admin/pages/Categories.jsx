@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Image as ImageIcon, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { Badge, Button } from '../../ui/index.js';
+import { ImageFrameEditor } from '../components/ImageFrameEditor.jsx';
 import { adminApi } from '../services/api.js';
 import { prepareImageForUpload } from '../utils/imageUpload.js';
 
@@ -346,57 +347,30 @@ export default function Categories() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#14213D]">Cover Image</label>
-                <div className="mt-1 flex items-center gap-3">
-                  <input
-                    placeholder="Image URL"
-                    value={editing.imageUrl}
-                    onChange={(e) => setEditing((p) => ({ ...p, imageUrl: e.target.value }))}
-                    className="h-11 flex-1 rounded-[10px] border border-[#E5E7EB] px-3"
-                  />
-                  <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs font-semibold text-[#14213D]">
-                    <Upload size={14} /> {uploadingId === 'edit' ? 'Uploading...' : 'Upload'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingId === 'edit'}
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!file) return;
-                        setUploadingId('edit');
-                        setErrorMsg('');
-                        try {
-                          const url = await uploadCategoryImage(file);
-                          setEditing((p) => ({ ...p, imageUrl: url }));
-                          markUploaded('edit');
-                        } catch (err) {
-                          setErrorMsg(err.message);
-                        } finally {
-                          setUploadingId(null);
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                {(editing.imageUrl || uploadedId === 'edit') && (
-                  <div className="mt-2 flex items-center gap-3">
-                    {editing.imageUrl && (
-                      <div className="h-14 w-20 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-[#F7F8FA]">
-                        <img
-                          src={editing.imageUrl}
-                          alt="Category cover preview"
-                          className="h-full w-full object-cover object-center"
-                        />
-                      </div>
-                    )}
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                      <CheckCircle2 size={14} />
-                      {uploadedId === 'edit' ? 'Cover image uploaded' : 'Cover image attached'}
-                    </span>
-                  </div>
-                )}
+                <ImageFrameEditor
+                  label="Cover Image (Upload or External Link + Frame Adjust)"
+                  value={editing.imageUrl}
+                  aspectClass="aspect-[4/3]"
+                  uploading={uploadingId === 'edit'}
+                  ackText={uploadedId === 'edit' ? 'Cover image uploaded' : ''}
+                  onChange={(nextMedia) =>
+                    setEditing((p) => ({ ...p, imageUrl: nextMedia.url }))
+                  }
+                  onUploadFile={async (file) => {
+                    setUploadingId('edit');
+                    setErrorMsg('');
+                    try {
+                      const url = await uploadCategoryImage(file);
+                      setEditing((p) => ({ ...p, imageUrl: url }));
+                      markUploaded('edit');
+                    } catch (err) {
+                      setErrorMsg(err.message);
+                    } finally {
+                      setUploadingId(null);
+                    }
+                  }}
+                  onRemove={() => setEditing((p) => ({ ...p, imageUrl: '' }))}
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#14213D]">Sort Order</label>

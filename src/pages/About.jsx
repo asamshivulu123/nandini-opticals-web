@@ -11,6 +11,7 @@ import { Badge, Button } from '../ui/index.js';
 import { PageTransition, RevealSection } from '../components/common/MotionPrimitives.jsx';
 import { useSite } from '../context/SiteContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
+import { getFramedImageStyle } from '../utils/mediaFrame.js';
 
 const FAQS = [
   {
@@ -124,7 +125,8 @@ export default function About() {
                   <img
                     src={content.storeImageUrl}
                     alt="Nandini Opticals Store"
-                    className="h-full w-full object-cover object-center"
+                    style={getFramedImageStyle(content.storeImageFrame || content.storeImageUrl)}
+                    className="h-full w-full"
                   />
                 </div>
               ) : (
@@ -141,7 +143,8 @@ export default function About() {
                   <img
                     src={content.teamImageUrl}
                     alt="Nandini Opticals Team"
-                    className="h-full w-full object-cover object-center"
+                    style={getFramedImageStyle(content.teamImageFrame || content.teamImageUrl)}
+                    className="h-full w-full"
                   />
                 </div>
               ) : (

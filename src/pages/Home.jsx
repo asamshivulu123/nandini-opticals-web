@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   Award,
   CalendarCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   Glasses,
   MessageCircle,
@@ -32,6 +34,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSite } from '../context/SiteContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { api } from '../services/api.js';
+import { getFramedImageStyle, normalizeFramedMedia, preloadImageUrls } from '../utils/mediaFrame.js';
 
 const HOME_CACHE_KEY = 'nandini_home_cache_v1';
 
@@ -131,25 +134,78 @@ export default function Home() {
   const heroSection = sections.hero || {};
   const aboutSection = sections.about || {};
   const festivalBanner = settings.festival_banner || {};
+  const offerBanners = settings.offer_banners || {};
 
   const heroHeading =
     (isTe ? heroSection.title_te : heroSection.title) || t('home.heroHeading');
   const heroSubtitle =
     (isTe ? heroSection.subtitle_te : heroSection.subtitle) || t('home.heroSubtext');
-  const heroImageUrl = heroSection.content?.heroImageUrl;
+
+  const heroSlides = React.useMemo(() => {
+    const raw = Array.isArray(heroSection.content?.heroImages)
+      ? heroSection.content.heroImages.map((s) => normalizeFramedMedia(s)).filter((s) => Boolean(s.url))
+      : [];
+    if (raw.length > 0) return raw.slice(0, 5);
+    if (heroSection.content?.heroImageUrl) {
+      return [normalizeFramedMedia(heroSection.content.heroImageUrl)];
+    }
+    return [];
+  }, [heroSection.content]);
+
+  const offerSlides = React.useMemo(() => {
+    if (!offerBanners.enabled || !Array.isArray(offerBanners.slides)) return [];
+    return offerBanners.slides
+      .slice(0, 4)
+      .map((sl) => ({
+        ...sl,
+        image: normalizeFramedMedia(sl.image || sl.imageUrl || ''),
+      }))
+      .filter((sl) => Boolean(sl.image.url || sl.title));
+  }, [offerBanners]);
+
+  const [activeHeroIdx, setActiveHeroIdx] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const [activeOfferIdx, setActiveOfferIdx] = useState(0);
+  const [offerPaused, setOfferPaused] = useState(false);
 
   useEffect(() => {
-    if (!heroImageUrl || typeof document === 'undefined') return;
-    const existing = document.head.querySelector(`link[rel="preload"][href="${heroImageUrl}"]`);
-    if (!existing) {
-      const link = document.createElement('link');
-      link.rel = 'preload';
-      link.as = 'image';
-      link.href = heroImageUrl;
-      link.setAttribute('fetchpriority', 'high');
-      document.head.appendChild(link);
-    }
-  }, [heroImageUrl]);
+    if (activeHeroIdx >= heroSlides.length) setActiveHeroIdx(0);
+  }, [heroSlides.length, activeHeroIdx]);
+
+  useEffect(() => {
+    if (activeOfferIdx >= offerSlides.length) setActiveOfferIdx(0);
+  }, [offerSlides.length, activeOfferIdx]);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || heroPaused) return undefined;
+    const id = setInterval(() => {
+      setActiveHeroIdx((i) => (i + 1) % heroSlides.length);
+    }, 4200);
+    return () => clearInterval(id);
+  }, [heroSlides.length, heroPaused]);
+
+  useEffect(() => {
+    if (offerSlides.length <= 1 || offerPaused) return undefined;
+    const delay = Math.max(2500, Number(offerBanners.autoplayMs || 4000));
+    const id = setInterval(() => {
+      setActiveOfferIdx((i) => (i + 1) % offerSlides.length);
+    }, delay);
+    return () => clearInterval(id);
+  }, [offerSlides.length, offerPaused, offerBanners.autoplayMs]);
+
+  useEffect(() => {
+    const heroUrls = heroSlides.map((s) => s.url).filter(Boolean);
+    const offerUrls = offerSlides.map((s) => s.image?.url).filter(Boolean);
+    const productUrls = [...featuredProducts, ...newArrivals]
+      .slice(0, 12)
+      .map((p) => p.product_images?.[0]?.image_url)
+      .filter(Boolean);
+    preloadImageUrls([...heroUrls, ...offerUrls], { highPriorityFirst: true });
+    preloadImageUrls(productUrls);
+  }, [heroSlides, offerSlides, featuredProducts, newArrivals]);
+
+  const activeHeroSlide = heroSlides[activeHeroIdx] || null;
+  const activeOfferSlide = offerSlides[activeOfferIdx] || null;
 
   const displayCategories =
     categories.length > 0
@@ -188,6 +244,117 @@ export default function Home() {
 
   return (
     <div className="bg-white">
+      {/* Top Animated Offers Strip (Admin configurable, 3-4 Offer Photos) */}
+      {offerSlides.length > 0 && activeOfferSlide && (
+        <section
+          aria-label="Current Offers"
+          onMouseEnter={() => setOfferPaused(true)}
+          onMouseLeave={() => setOfferPaused(false)}
+          className="border-b border-[#C9A227]/30 bg-gradient-to-r from-[#14213D] via-[#1b2c50] to-[#14213D] text-white"
+        >
+          <div className="mx-auto max-w-[1440px] px-4 py-2.5 sm:px-6 lg:px-8">
+            <div className="relative flex items-center justify-between gap-3 overflow-hidden rounded-[12px] border border-white/10 bg-white/5 px-3 py-2 sm:px-4">
+              {offerSlides.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveOfferIdx((i) => (i - 1 + offerSlides.length) % offerSlides.length)
+                  }
+                  aria-label="Previous offer"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+              )}
+
+              <div className="min-w-0 flex-1">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeOfferSlide.id || activeOfferIdx}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.3, ease: 'easeOut' }}
+                    className="flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      {activeOfferSlide.image?.url && (
+                        <div className="h-11 w-24 shrink-0 overflow-hidden rounded-[8px] border border-[#C9A227]/40 bg-white sm:h-12 sm:w-32">
+                          <img
+                            src={activeOfferSlide.image.url}
+                            alt={activeOfferSlide.title || 'Nandini Opticals Offer'}
+                            loading="eager"
+                            decoding="async"
+                            style={getFramedImageStyle(activeOfferSlide.image)}
+                            className="h-full w-full"
+                          />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeOfferSlide.badge && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#14213D]">
+                              <Sparkles size={10} />
+                              {activeOfferSlide.badge}
+                            </span>
+                          )}
+                          {activeOfferSlide.title && (
+                            <p className="truncate text-xs font-semibold text-white sm:text-sm">
+                              {activeOfferSlide.title}
+                            </p>
+                          )}
+                        </div>
+                        {activeOfferSlide.subtitle && (
+                          <p className="mt-0.5 truncate text-[11px] text-slate-300">
+                            {activeOfferSlide.subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      {offerSlides.length > 1 && (
+                        <div className="hidden sm:flex items-center gap-1.5">
+                          {offerSlides.map((sl, idx) => (
+                            <button
+                              key={sl.id || idx}
+                              type="button"
+                              onClick={() => setActiveOfferIdx(idx)}
+                              aria-label={`View offer ${idx + 1}`}
+                              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                                idx === activeOfferIdx ? 'w-5 bg-[#C9A227]' : 'w-1.5 bg-white/35'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      <Link
+                        to={activeOfferSlide.ctaLink || '/products'}
+                        className="inline-flex items-center gap-1 rounded-[8px] bg-[#C9A227] px-3 py-1.5 text-xs font-semibold text-[#14213D] hover:bg-[#d6b136] transition-colors shrink-0"
+                      >
+                        {activeOfferSlide.ctaLabel || 'Shop Offer'}
+                        <ArrowRight size={13} />
+                      </Link>
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+
+              {offerSlides.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveOfferIdx((i) => (i + 1) % offerSlides.length)}
+                  aria-label="Next offer"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Festival / Promotional Banner (Admin configurable) */}
       {festivalBanner.enabled && festivalBanner.title && (
         <div className="border-b border-[#C9A227]/30 bg-[#C9A227]/10 px-4 py-3 text-center">
@@ -276,18 +443,69 @@ export default function Home() {
               initial={{ opacity: 0, scale: 0.97 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.4, ease: 'easeOut' }}
+              onMouseEnter={() => setHeroPaused(true)}
+              onMouseLeave={() => setHeroPaused(false)}
               className="relative overflow-hidden rounded-[16px] border border-[#E5E7EB] bg-white shadow-[0_20px_50px_rgba(20,33,61,0.08)]"
             >
-              {heroImageUrl ? (
-                <div className="aspect-[4/3] w-full overflow-hidden bg-[#F7F8FA]">
-                  <img
-                    src={heroImageUrl}
-                    alt="Nandini Opticals Eyewear Collection"
-                    loading="eager"
-                    fetchPriority="high"
-                    decoding="async"
-                    className="h-full w-full object-cover object-center transition-transform duration-500 hover:scale-[1.02]"
-                  />
+              {activeHeroSlide ? (
+                <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F7F8FA]">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={`${activeHeroSlide.url}-${activeHeroIdx}`}
+                      initial={{ opacity: 0, scale: 1.03 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.6, ease: 'easeOut' }}
+                      className="h-full w-full"
+                    >
+                      <img
+                        src={activeHeroSlide.url}
+                        alt={`Nandini Opticals Eyewear Collection ${activeHeroIdx + 1}`}
+                        loading="eager"
+                        fetchPriority="high"
+                        decoding="async"
+                        style={getFramedImageStyle(activeHeroSlide)}
+                        className="h-full w-full"
+                      />
+                    </motion.div>
+                  </AnimatePresence>
+
+                  {heroSlides.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveHeroIdx((i) => (i - 1 + heroSlides.length) % heroSlides.length)
+                        }
+                        aria-label="Previous showcase slide"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/85 text-[#14213D] shadow-sm hover:bg-white cursor-pointer"
+                      >
+                        <ChevronLeft size={17} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveHeroIdx((i) => (i + 1) % heroSlides.length)}
+                        aria-label="Next showcase slide"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/85 text-[#14213D] shadow-sm hover:bg-white cursor-pointer"
+                      >
+                        <ChevronRight size={17} />
+                      </button>
+
+                      <div className="absolute bottom-4 right-4 flex items-center gap-1.5 rounded-full bg-[#14213D]/75 px-3 py-1.5 backdrop-blur-xs">
+                        {heroSlides.map((sl, idx) => (
+                          <button
+                            key={sl.url + idx}
+                            type="button"
+                            onClick={() => setActiveHeroIdx(idx)}
+                            aria-label={`View slide ${idx + 1}`}
+                            className={`h-2 rounded-full transition-all cursor-pointer ${
+                              idx === activeHeroIdx ? 'w-6 bg-[#C9A227]' : 'w-2 bg-white/60 hover:bg-white'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="flex aspect-[4/3] w-full flex-col items-center justify-center bg-gradient-to-br from-[#14213D] via-[#1c2d52] to-[#14213D] p-8 text-center text-white">
@@ -608,7 +826,10 @@ export default function Home() {
                     alt="Nandini Opticals Store in Sircilla"
                     loading="lazy"
                     decoding="async"
-                    className="h-full w-full object-cover object-center"
+                    style={getFramedImageStyle(
+                      aboutSection.content.storeImageFrame || aboutSection.content.storeImageUrl
+                    )}
+                    className="h-full w-full"
                   />
                 </div>
               ) : (
