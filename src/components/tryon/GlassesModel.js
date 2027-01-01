@@ -47,19 +47,24 @@ export class GlassesModelScene {
     this.camera = new THREE.PerspectiveCamera(54, 1, 0.05, 10);
     this.camera.position.set(0, 0, 0);
 
-    // Studio-grade IBL + soft optical highlights for metallic hinges & clear lenses
+    // Studio-grade IBL + key, fill & lateral rim lighting so matte frame,
+    // metallic hinges, clear lenses, and side temple arms read clearly against hair & skin.
     this._pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this._roomEnv = new RoomEnvironment();
     this._envTexture = this._pmremGenerator.fromScene(this._roomEnv, 0.04).texture;
     this.scene.environment = this._envTexture;
-    this.scene.environmentIntensity = 0.85;
+    this.scene.environmentIntensity = 1.1;
 
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.8);
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
     keyLight.position.set(0.6, 1.2, 1.6);
-    const fillLight = new THREE.DirectionalLight(0xeef6ff, 0.55);
+    const fillLight = new THREE.DirectionalLight(0xeef6ff, 0.65);
     fillLight.position.set(-1.0, 0.3, 1.0);
-    this.scene.add(hemiLight, keyLight, fillLight);
+    const rimRight = new THREE.DirectionalLight(0xffffff, 0.75);
+    rimRight.position.set(-1.5, 0.5, 0.4);
+    const rimLeft = new THREE.DirectionalLight(0xffffff, 0.75);
+    rimLeft.position.set(1.5, 0.5, 0.4);
+    this.scene.add(hemiLight, keyLight, fillLight, rimRight, rimLeft);
 
     // Transform hierarchy:
     // headRoot (tracks 6-DoF face pose in camera world space)
@@ -77,29 +82,33 @@ export class GlassesModelScene {
     this.headRoot.add(this.occluderMesh);
 
     this.modelRoot = null;
+    this.templeR = null;
+    this.templeL = null;
 
     // Smoothing targets & reusable math objects
     this._targetPos = new THREE.Vector3(0, 0, -0.5);
     this._targetQuat = new THREE.Quaternion();
     this._targetScale = 1.0;
     this._smoothedScale = 1.0;
+    this._smoothedScaleX = 1.0;
+    this._smoothedTempleSpread = 0.15;
     this._lastUpdateMs = 0;
 
     this._applyCalibration();
   }
 
   _createHeadOccluder() {
-    // Scaled sphere approximating the cranium behind the eyes/temples (front at z = -0.034m)
-    // Hides the far temple cleanly behind the cheekbone/head on 30°–70° turns without clipping the front frame.
+    // Narrow cranium depth occluder (x in [-0.045, +0.045], front at z = -0.040m).
+    // Keeps front rims and near-side temple arms 100% visible while hiding the far temple behind the head on side turns.
     const geo = new THREE.SphereGeometry(1, 24, 18);
-    geo.scale(0.056, 0.088, 0.072);
+    geo.scale(0.045, 0.086, 0.068);
     const mat = new THREE.MeshBasicMaterial({
       colorWrite: false,
       depthWrite: true,
       side: THREE.FrontSide,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(0, -0.018, -0.106);
+    mesh.position.set(0, -0.018, -0.108);
     mesh.renderOrder = -1;
     return mesh;
   }
@@ -149,6 +158,10 @@ export class GlassesModelScene {
     });
 
     this.modelRoot = model;
+    this.templeR = model.getObjectByName('Temple_R') || null;
+    this.templeL = model.getObjectByName('Temple_L') || null;
+    if (this.templeR) this.templeR.rotation.y = this._smoothedTempleSpread;
+    if (this.templeL) this.templeL.rotation.y = -this._smoothedTempleSpread;
     this.calibrationGroup.add(model);
     return model;
   }
@@ -215,12 +228,21 @@ export class GlassesModelScene {
     ).normalize();
     this._targetScale = trackingResult.scale ?? 1.0;
 
+    const targetScaleX = trackingResult.scaleX ?? 1.0;
+    const targetTempleSpread = trackingResult.templeSpreadRad ?? 0.15;
+
     if (!this.hasTrackingPose) {
       // Snap immediately on first lock so there is no fly-in from origin
       this.headRoot.position.copy(this._targetPos);
       this.headRoot.quaternion.copy(this._targetQuat);
       this._smoothedScale = this._targetScale;
-      this.headRoot.scale.setScalar(this._smoothedScale);
+      this._smoothedScaleX = targetScaleX;
+      this._smoothedTempleSpread = targetTempleSpread;
+      this.headRoot.scale.set(
+        this._smoothedScale * this._smoothedScaleX,
+        this._smoothedScale,
+        this._smoothedScale
+      );
       this.hasTrackingPose = true;
     } else {
       const posDelta = this.headRoot.position.distanceTo(this._targetPos);
@@ -242,8 +264,21 @@ export class GlassesModelScene {
         this._targetScale,
         scaleAlpha
       );
-      this.headRoot.scale.setScalar(this._smoothedScale);
+      this._smoothedScaleX = THREE.MathUtils.lerp(this._smoothedScaleX, targetScaleX, scaleAlpha);
+      this._smoothedTempleSpread = THREE.MathUtils.lerp(
+        this._smoothedTempleSpread,
+        targetTempleSpread,
+        scaleAlpha
+      );
+      this.headRoot.scale.set(
+        this._smoothedScale * this._smoothedScaleX,
+        this._smoothedScale,
+        this._smoothedScale
+      );
     }
+
+    if (this.templeR) this.templeR.rotation.y = this._smoothedTempleSpread;
+    if (this.templeL) this.templeL.rotation.y = -this._smoothedTempleSpread;
 
     this.headRoot.visible = true;
   }

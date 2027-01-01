@@ -11,10 +11,10 @@ export const DEFAULT_CALIBRATION = Object.freeze({
   verticalOffset: 0.0, // meters (-down, +up)
   depthOffset: 0.008, // meters (seats nose pads & bridge flush on nasal saddle from eye plane)
   scale: 1.0, // uniform multiplier on top of automatic face-width fitting
-  rotationX: 0.05, // radians (~2.8° natural optical pantoscopic tilt)
+  rotationX: 0.02, // radians (~1.1° natural optical pantoscopic tilt keeping ear-tips aligned)
   rotationY: 0.0, // radians (yaw trim)
   rotationZ: 0.0, // radians (roll trim)
-  bridgeOffsetY: 0.006, // meters (centers pupils cleanly inside lenses while seating bridge on nose)
+  bridgeOffsetY: 0.005, // meters (centers pupils cleanly inside lenses while seating bridge on nose)
 });
 
 export const CALIBRATION_CONTROLS = [
