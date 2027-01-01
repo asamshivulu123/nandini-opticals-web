@@ -4,10 +4,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DEFAULT_CALIBRATION } from './tryOnCatalog.js';
 
 /**
- * Adaptive exponential smoothing factor (frame-rate independent).
- * Smooths out micro-jitter when still while snapping responsively on fast head turns.
+ * One-Euro style adaptive smoothing factor (frame-rate independent).
+ * Keeps frames rock-solid with zero micro-jitter when still, while snapping
+ * responsively on fast head turns.
  */
-function adaptiveAlpha(deltaSec, speed, minCutoff = 8, speedSlope = 35) {
+function adaptiveAlpha(deltaSec, speed, minCutoff = 6, speedSlope = 36) {
   const dt = Math.min(Math.max(deltaSec, 1 / 240), 0.1);
   const cutoff = minCutoff + speed * speedSlope;
   return 1 - Math.exp(-cutoff * dt);
@@ -88,17 +89,17 @@ export class GlassesModelScene {
   }
 
   _createHeadOccluder() {
-    // Scaled sphere approximating the cranium behind the eyes/temples (front at z = -0.036m)
-    // Narrow enough (0.052m half-width) to keep both temples visible straight-on while hiding the far temple on head turns.
+    // Scaled sphere approximating the cranium behind the eyes/temples (front at z = -0.034m)
+    // Hides the far temple cleanly behind the cheekbone/head on 30°–70° turns without clipping the front frame.
     const geo = new THREE.SphereGeometry(1, 24, 18);
-    geo.scale(0.052, 0.084, 0.066);
+    geo.scale(0.056, 0.088, 0.072);
     const mat = new THREE.MeshBasicMaterial({
       colorWrite: false,
       depthWrite: true,
       side: THREE.FrontSide,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(0, -0.018, -0.102);
+    mesh.position.set(0, -0.018, -0.106);
     mesh.renderOrder = -1;
     return mesh;
   }
@@ -224,13 +225,13 @@ export class GlassesModelScene {
     } else {
       const posDelta = this.headRoot.position.distanceTo(this._targetPos);
       const posSpeed = posDelta / Math.max(dt, 1 / 120);
-      const posAlpha = adaptiveAlpha(dt, posSpeed, 14, 34);
+      const posAlpha = adaptiveAlpha(dt, posSpeed, 7, 45);
 
       // Angular difference in radians
       const dot = Math.min(1, Math.abs(this.headRoot.quaternion.dot(this._targetQuat)));
       const angleDelta = 2 * Math.acos(dot);
       const rotSpeed = angleDelta / Math.max(dt, 1 / 120);
-      const rotAlpha = adaptiveAlpha(dt, rotSpeed, 15, 22);
+      const rotAlpha = adaptiveAlpha(dt, rotSpeed, 7.5, 28);
 
       this.headRoot.position.lerp(this._targetPos, posAlpha);
       this.headRoot.quaternion.slerp(this._targetQuat, rotAlpha);

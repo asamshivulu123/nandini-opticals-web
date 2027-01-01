@@ -496,7 +496,7 @@ export function VirtualTryOn({ product = null, onClose = null, embedded = false 
                       faceDetected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
                     }`}
                   />
-                  {faceDetected ? 'Face Tracked · Move Naturally' : 'Align Your Face in Frame'}
+                  {faceDetected ? 'Auto-Fitted · Move Naturally' : 'Align Your Face in Frame'}
                 </div>
               )}
 
