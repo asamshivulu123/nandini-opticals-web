@@ -38,6 +38,11 @@ import {
   renderSeoHtml,
 } from '../server/services/seoService.js';
 import { importSupabaseCustomerData } from '../server/services/userSyncService.js';
+import {
+  DEFAULT_CALIBRATION,
+  FRAME_001_TRYON,
+  getTryOnConfigForProduct,
+} from '../src/components/tryon/tryOnCatalog.js';
 import { clearAllCache, getCached, invalidateCachePrefix, setCached } from '../server/utils/cache.js';
 
 test('calculateDiscountPercent computes accurate percentage', () => {
@@ -644,7 +649,9 @@ test('Express sets security headers including CSP and Permissions-Policy', async
     const res = await fetch(`http://127.0.0.1:${port}/health`);
     assert.equal(res.status, 200);
     assert.ok(res.headers.get('content-security-policy')?.includes("object-src 'none'"));
+    assert.ok(res.headers.get('content-security-policy')?.includes("'wasm-unsafe-eval'"));
     assert.equal(res.headers.get('x-powered-by'), null);
+    assert.ok(res.headers.get('permissions-policy')?.includes('camera=(self)'));
     assert.ok(res.headers.get('permissions-policy')?.includes('microphone=()'));
   } finally {
     server.close();
@@ -763,4 +770,36 @@ test('Express serves robots.txt, sitemap.xml, llms.txt, noindex headers on priva
   } finally {
     server.close();
   }
+});
+
+test('getTryOnConfigForProduct matches only Frame 001 and returns calibration defaults', () => {
+  const bySlug = getTryOnConfigForProduct({
+    id: 'prod-001',
+    name: 'Frame 001',
+    slug: 'frame-001',
+    sku: 'NO-F001',
+    product_images: [{ image_url: 'https://example.com/frame-001.jpg' }],
+  });
+  assert.ok(bySlug);
+  assert.equal(bySlug.modelUrl, '/models/frame-001.glb');
+  assert.equal(bySlug.productImage, 'https://example.com/frame-001.jpg');
+  assert.equal(bySlug.calibration.scale, DEFAULT_CALIBRATION.scale);
+
+  const bySku = getTryOnConfigForProduct({
+    id: 'prod-002',
+    name: 'Aviator Eyeglasses',
+    slug: 'aviator-eyeglasses',
+    sku: 'FRAME-001',
+    product_images: [],
+  });
+  assert.ok(bySku);
+  assert.equal(bySku.productImage, FRAME_001_TRYON.fallbackImageUrl);
+
+  const unrelated = getTryOnConfigForProduct({
+    id: 'prod-003',
+    name: 'Classic Tortoise',
+    slug: 'classic-tortoise',
+    sku: 'NO-999',
+  });
+  assert.equal(unrelated, null);
 });

@@ -18,6 +18,7 @@ export const NOINDEX_ROUTE_PREFIXES = [
 export const PUBLIC_INDEXABLE_ROUTES = [
   '/',
   '/products',
+  '/virtual-try-on',
   '/reviews',
   '/about',
   '/explore',
@@ -38,6 +39,12 @@ export const PUBLIC_ROUTE_META = {
     title: 'Eyeglasses, Frames & Sunglasses in Sircilla | Nandini Opticals',
     description:
       'Browse eyeglasses, spectacles, and sunglasses at Nandini Opticals in Sircilla. Filter by frame shape, colour, material, and price with custom optical lenses.',
+    ogType: 'website',
+  },
+  '/virtual-try-on': {
+    title: '3D Virtual Try-On | Frame 001 | Nandini Opticals',
+    description:
+      'Try on Frame 001 eyewear in real-time 3D using your webcam at Nandini Opticals.',
     ogType: 'website',
   },
   '/reviews': {

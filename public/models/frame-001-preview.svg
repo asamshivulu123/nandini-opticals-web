@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <rect width="640" height="420" rx="24" fill="#F7F8FA" />
+  <ellipse cx="320" cy="348" rx="190" ry="18" fill="#14213D" fill-opacity="0.08" />
+  <!-- Left & Right Temples (subtle depth perspective) -->
+  <path d="M98 164 L132 132 L212 132" stroke="#1E222A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />
+  <path d="M542 164 L508 132 L428 132" stroke="#1E222A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />
+  <path d="M126 138 L152 132" stroke="#F4511E" stroke-width="9" stroke-linecap="round" opacity="0.7" />
+  <path d="M514 138 L488 132" stroke="#F4511E" stroke-width="9" stroke-linecap="round" opacity="0.7" />
+  <!-- Top & Lower Bridge -->
+  <path d="M276 142 H364" stroke="#181B22" stroke-width="7" stroke-linecap="round" />
+  <path d="M286 174 Q320 166 354 174" stroke="#181B22" stroke-width="5.5" stroke-linecap="round" />
+  <!-- Nose Pads -->
+  <ellipse cx="294" cy="216" rx="7" ry="14" transform="rotate(-12 294 216)" fill="#CBD5E1" fill-opacity="0.7" stroke="#94A3B8" stroke-width="1.5" />
+  <ellipse cx="346" cy="216" rx="7" ry="14" transform="rotate(12 346 216)" fill="#CBD5E1" fill-opacity="0.7" stroke="#94A3B8" stroke-width="1.5" />
+  <!-- Right Lens & Rim (Viewer Left) -->
+  <path d="M96 164 C96 144, 210 138, 266 154 C282 160, 290 184, 286 226 C280 278, 232 308, 174 304 C118 300, 92 254, 96 164 Z" fill="#D5E7EE" fill-opacity="0.32" stroke="#181B22" stroke-width="6" />
+  <!-- Left Lens & Rim (Viewer Right) -->
+  <path d="M544 164 C544 144, 430 138, 374 154 C358 160, 350 184, 354 226 C360 278, 408 308, 466 304 C522 300, 548 254, 544 164 Z" fill="#D5E7EE" fill-opacity="0.32" stroke="#181B22" stroke-width="6" />
+  <!-- Matte Grey Browline Bars -->
+  <path d="M84 160 C112 138, 206 132, 278 148 L274 166 C206 152, 118 158, 92 176 Z" fill="#3B4252" stroke="#1E222A" stroke-width="2" />
+  <path d="M556 160 C528 138, 434 132, 362 148 L366 166 C434 152, 522 158, 548 176 Z" fill="#3B4252" stroke="#1E222A" stroke-width="2" />
+  <!-- Hinges with Orange Accent -->
+  <rect x="78" y="158" width="16" height="14" rx="4" fill="#181B22" />
+  <circle cx="86" cy="165" r="3.5" fill="#F4511E" />
+  <rect x="546" y="158" width="16" height="14" rx="4" fill="#181B22" />
+  <circle cx="554" cy="165" r="3.5" fill="#F4511E" />
+  <!-- Subtle Lens Glint -->
+  <path d="M126 190 L166 266" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.45" />
+  <path d="M148 186 L176 240" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.3" />
+  <path d="M388 190 L428 266" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.45" />
+  <path d="M410 186 L438 240" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.3" />
+</svg>

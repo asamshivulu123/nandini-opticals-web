@@ -60,6 +60,10 @@ app.use(
         scriptSrc: [
           "'self'",
           "'unsafe-inline'",
+          "'wasm-unsafe-eval'",
+          'blob:',
+          'https://cdn.jsdelivr.net',
+          'https://www.gstatic.com',
           'https://checkout.razorpay.com',
           'https://*.clerk.accounts.dev',
           'https://*.clerk.com',
@@ -73,6 +77,11 @@ app.use(
         workerSrc: ["'self'", 'blob:'],
         connectSrc: [
           "'self'",
+          'blob:',
+          'data:',
+          'https://cdn.jsdelivr.net',
+          'https://www.gstatic.com',
+          'https://storage.googleapis.com',
           'https://*.supabase.co',
           'wss://*.supabase.co',
           'https://*.clerk.accounts.dev',

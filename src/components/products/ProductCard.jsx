@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { calculateDiscountPercent, formatINR } from '../../../shared/index.js';
 import { Badge } from '../../ui/index.js';
+import { getTryOnConfigForProduct } from '../tryon/tryOnCatalog.js';
 
 export function ProductCard({ product, isWishlisted = false, onToggleWishlist, priority = false }) {
   const { t, i18n } = useTranslation();
@@ -15,6 +16,7 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist, p
     product.discount_percent ??
     calculateDiscountPercent(product.original_price, product.discounted_price);
   const inStock = (product.stock_quantity || 0) > 0;
+  const hasVirtualTryOn = Boolean(getTryOnConfigForProduct(product));
   const displayName = i18n.language === 'te' && product.name_te ? product.name_te : product.name;
   const displayShortDesc =
     i18n.language === 'te' && product.short_description_te
@@ -62,6 +64,7 @@ export function ProductCard({ product, isWishlisted = false, onToggleWishlist, p
         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
           {discount > 0 && <Badge tone="gold">{discount}% OFF</Badge>}
           {product.is_new_arrival && <Badge tone="navy">New</Badge>}
+          {hasVirtualTryOn && <Badge tone="gold">3D Try-On</Badge>}
         </div>
 
         {/* Wishlist button */}

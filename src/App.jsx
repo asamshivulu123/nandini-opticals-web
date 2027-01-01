@@ -28,6 +28,7 @@ const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
 const Account = lazy(() => import('./pages/Account.jsx'));
 const PolicyPage = lazy(() => import('./pages/PolicyPage.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
+const VirtualTryOnPage = lazy(() => import('./pages/VirtualTryOnPage.jsx'));
 const AdminRoutes = lazy(() => import('./admin/AdminRoutes.jsx'));
 
 function PageLoader() {
@@ -51,6 +52,7 @@ function StorefrontLayout() {
                   <Route path="/" element={<Home />} />
                   <Route path="/products" element={<Products />} />
                   <Route path="/products/:slug" element={<ProductDetails />} />
+                  <Route path="/virtual-try-on" element={<VirtualTryOnPage />} />
                   <Route path="/lens-selection/:slug" element={<LensSelection />} />
                   <Route path="/reviews" element={<Reviews />} />
                   <Route path="/about" element={<About />} />

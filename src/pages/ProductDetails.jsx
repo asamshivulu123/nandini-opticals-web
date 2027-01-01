@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
   Eye,
+  Glasses,
   Heart,
   Ruler,
   Share2,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Store,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +31,13 @@ import { Badge, Button, Skeleton } from '../ui/index.js';
 import { PageTransition } from '../components/common/MotionPrimitives.jsx';
 import { ProductCard } from '../components/products/ProductCard.jsx';
 import { SizeAndFaceGuideModal } from '../components/products/SizeAndFaceGuideModal.jsx';
+import { getTryOnConfigForProduct } from '../components/tryon/tryOnCatalog.js';
+
+const VirtualTryOnModal = lazy(() =>
+  import('../components/tryon/VirtualTryOn.jsx').then((mod) => ({
+    default: mod.VirtualTryOnModal,
+  }))
+);
 import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
@@ -51,6 +60,7 @@ export default function ProductDetails() {
   const [zoomed, setZoomed] = useState(false);
   const [openAccordion, setOpenAccordion] = useState('description');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [tryOnOpen, setTryOnOpen] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
 
   const notFound = !loading && (Boolean(error) || !product);
@@ -231,6 +241,7 @@ export default function ProductDetails() {
   const inStock = (product.stock_quantity || 0) > 0;
   const isTe = i18n.language === 'te';
   const title = isTe && product.name_te ? product.name_te : product.name;
+  const tryOnConfig = getTryOnConfigForProduct(product);
   const description =
     (isTe && product.description_te ? product.description_te : product.description) ||
     product.short_description;
@@ -297,7 +308,17 @@ export default function ProductDetails() {
           {/* Left: Gallery */}
           <div className="lg:col-span-7">
             {/* Mobile Swipeable Gallery */}
-            <div className="lg:hidden">
+            <div className="relative lg:hidden">
+              {tryOnConfig && (
+                <button
+                  type="button"
+                  onClick={() => setTryOnOpen(true)}
+                  className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-[#14213D] px-3.5 py-2 text-xs font-semibold text-[#C9A227] shadow-md hover:bg-[#1d2e54] cursor-pointer"
+                >
+                  <Glasses size={14} />
+                  Virtual Try-On
+                </button>
+              )}
               {images.length > 0 ? (
                 <Swiper modules={[Pagination]} pagination={{ clickable: true }} className="rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA]">
                   {images.map((img) => (
@@ -353,6 +374,19 @@ export default function ProductDetails() {
                   images.length > 1 ? 'col-span-10' : 'col-span-12'
                 } relative overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#F7F8FA] cursor-zoom-in`}
               >
+                {tryOnConfig && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTryOnOpen(true);
+                    }}
+                    className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-[#14213D] px-4 py-2 text-xs font-semibold text-[#C9A227] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#1d2e54] cursor-pointer"
+                  >
+                    <Glasses size={15} />
+                    3D Virtual Try-On
+                  </button>
+                )}
                 {activeImage ? (
                   <div className="aspect-[4/3] w-full overflow-hidden">
                     <img
@@ -433,6 +467,20 @@ export default function ProductDetails() {
 
             {/* Actions */}
             <div className="space-y-3">
+              {tryOnConfig && (
+                <button
+                  type="button"
+                  onClick={() => setTryOnOpen(true)}
+                  className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-[12px] border-2 border-[#C9A227] bg-[#14213D] px-5 py-3 text-sm font-semibold text-white shadow-xs transition-all hover:bg-[#1d2e54] cursor-pointer"
+                >
+                  <Sparkles size={17} className="text-[#C9A227]" />
+                  <span>Try On in 3D (Live Webcam)</span>
+                  <span className="rounded-full bg-[#C9A227] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#14213D]">
+                    Virtual Try-On
+                  </span>
+                </button>
+              )}
+
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <Button
                   size="lg"
@@ -548,6 +596,15 @@ export default function ProductDetails() {
       </div>
 
       <SizeAndFaceGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      {tryOnConfig && tryOnOpen && (
+        <Suspense fallback={null}>
+          <VirtualTryOnModal
+            open={tryOnOpen}
+            onClose={() => setTryOnOpen(false)}
+            product={product}
+          />
+        </Suspense>
+      )}
     </PageTransition>
   );
 }
