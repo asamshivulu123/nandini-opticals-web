@@ -9,6 +9,8 @@ export const FACE_LANDMARKS = Object.freeze({
   RIGHT_EYE_INNER: 133,
   LEFT_EYE_OUTER: 263,
   LEFT_EYE_INNER: 362,
+  RIGHT_IRIS_CENTER: 468,
+  LEFT_IRIS_CENTER: 473,
   NOSE_BRIDGE_TOP: 168,
   NOSE_BRIDGE_MID: 6,
   NOSE_TIP: 1,
@@ -26,11 +28,13 @@ const LOCAL_MODEL_PATH = '/mediapipe/models/face_landmarker.task';
 const CDN_MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
-// Average adult distance between outer eye corners (meters) used for pinhole depth estimation
-const PHYSICAL_OUTER_EYE_WIDTH_M = 0.095;
-// Average adult temple-to-temple width (meters) matching /models/frame-001.glb (0.140m)
-const PHYSICAL_FACE_WIDTH_M = 0.14;
-const BASE_VIDEO_VERTICAL_FOV_DEG = 46;
+// Anatomical average dimensions (meters) used for pinhole distance & dynamic fit
+const PHYSICAL_IPD_M = 0.064;
+const PHYSICAL_OUTER_EYE_WIDTH_M = 0.092;
+// Actual hinge-to-hinge width in /models/frame-001.glb (2 * 0.0684m)
+const MODEL_HINGE_WIDTH_M = 0.1368;
+// Matches typical laptop/phone webcam vertical field of view
+const BASE_VIDEO_VERTICAL_FOV_DEG = 54;
 const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(BASE_VIDEO_VERTICAL_FOV_DEG) / 2);
 
 /**
@@ -49,6 +53,7 @@ export class FaceTracker {
     this._pos = new THREE.Vector3();
     this._quat = new THREE.Quaternion();
     this._scl = new THREE.Vector3();
+    this._xHead = new THREE.Vector3();
     this._xAxis = new THREE.Vector3();
     this._yAxis = new THREE.Vector3();
     this._zAxis = new THREE.Vector3();
@@ -157,6 +162,8 @@ export class FaceTracker {
     const lmRightInner = landmarks[FACE_LANDMARKS.RIGHT_EYE_INNER];
     const lmLeftOuter = landmarks[FACE_LANDMARKS.LEFT_EYE_OUTER];
     const lmLeftInner = landmarks[FACE_LANDMARKS.LEFT_EYE_INNER];
+    const lmRightIris = landmarks[FACE_LANDMARKS.RIGHT_IRIS_CENTER];
+    const lmLeftIris = landmarks[FACE_LANDMARKS.LEFT_IRIS_CENTER];
     const lmBridgeTop = landmarks[FACE_LANDMARKS.NOSE_BRIDGE_TOP];
     const lmBridgeMid = landmarks[FACE_LANDMARKS.NOSE_BRIDGE_MID];
     const lmNoseTip = landmarks[FACE_LANDMARKS.NOSE_TIP];
@@ -165,53 +172,24 @@ export class FaceTracker {
     const lmTempleRight = landmarks[FACE_LANDMARKS.TEMPLE_RIGHT];
     const lmTempleLeft = landmarks[FACE_LANDMARKS.TEMPLE_LEFT];
 
-    // Normalized eye centers (averaged from outer & inner corners for blink stability)
-    const rightEyeCenterX = (lmRightOuter.x + lmRightInner.x) * 0.5;
-    const rightEyeCenterY = (lmRightOuter.y + lmRightInner.y) * 0.5;
-    const leftEyeCenterX = (lmLeftOuter.x + lmLeftInner.x) * 0.5;
-    const leftEyeCenterY = (lmLeftOuter.y + lmLeftInner.y) * 0.5;
+    // Normalized eye centers: prefer iris centers when present, blended with eye corners for blink stability
+    const rightCornerMidX = (lmRightOuter.x + lmRightInner.x) * 0.5;
+    const rightCornerMidY = (lmRightOuter.y + lmRightInner.y) * 0.5;
+    const leftCornerMidX = (lmLeftOuter.x + lmLeftInner.x) * 0.5;
+    const leftCornerMidY = (lmLeftOuter.y + lmLeftInner.y) * 0.5;
+
+    const rightEyeCenterX = lmRightIris ? lmRightIris.x * 0.5 + rightCornerMidX * 0.5 : rightCornerMidX;
+    const rightEyeCenterY = lmRightIris ? lmRightIris.y * 0.5 + rightCornerMidY * 0.5 : rightCornerMidY;
+    const leftEyeCenterX = lmLeftIris ? lmLeftIris.x * 0.5 + leftCornerMidX * 0.5 : leftCornerMidX;
+    const leftEyeCenterY = lmLeftIris ? lmLeftIris.y * 0.5 + leftCornerMidY * 0.5 : leftCornerMidY;
+
     const eyeMidX = (rightEyeCenterX + leftEyeCenterX) * 0.5;
+    const eyeMidY = (rightEyeCenterY + leftEyeCenterY) * 0.5;
 
-    // Nose bridge anchor blended cleanly with eye centers for consistent horizontal alignment
-    const anchorX = lmBridgeTop.x * 0.6 + eyeMidX * 0.4;
-    const anchorY = lmBridgeTop.y * 0.55 + lmBridgeMid.y * 0.45;
-
-    // 3D normalized spans (aspect-corrected so X, Y, Z share uniform units)
-    const outerDx = (lmLeftOuter.x - lmRightOuter.x) * videoAspect;
-    const outerDy = -(lmLeftOuter.y - lmRightOuter.y);
-    const outerDz = -(lmLeftOuter.z - lmRightOuter.z) * videoAspect;
-    const outerEyeSpan3D = Math.max(0.02, Math.hypot(outerDx, outerDy, outerDz));
-
-    const innerDx = (lmLeftInner.x - lmRightInner.x) * videoAspect;
-    const innerDy = -(lmLeftInner.y - lmRightInner.y);
-    const innerDz = -(lmLeftInner.z - lmRightInner.z) * videoAspect;
-    const innerEyeSpan3D = Math.max(0.01, Math.hypot(innerDx, innerDy, innerDz));
-
-    const faceDx = (lmTempleLeft.x - lmTempleRight.x) * videoAspect;
-    const faceDy = -(lmTempleLeft.y - lmTempleRight.y);
-    const faceDz = -(lmTempleLeft.z - lmTempleRight.z) * videoAspect;
-    const faceWidth3D = Math.max(0.03, Math.hypot(faceDx, faceDy, faceDz));
-
-    // Pinhole distance estimate (meters) using outer-eye span
-    const distanceMeters = THREE.MathUtils.clamp(
-      PHYSICAL_OUTER_EYE_WIDTH_M / (outerEyeSpan3D * 2 * TAN_HALF_FOV),
-      0.18,
-      2.2
-    );
-
-    // Subtle adaptive width factor based on temple-to-temple vs outer-eye ratio
-    const expectedRatio = PHYSICAL_FACE_WIDTH_M / PHYSICAL_OUTER_EYE_WIDTH_M;
-    const observedRatio = faceWidth3D / outerEyeSpan3D;
-    const faceWidthScale = THREE.MathUtils.clamp(observedRatio / expectedRatio, 0.88, 1.15);
-
-    // Map anchor (anchorX, anchorY) from uncropped video space to Three.js world space at z = -distanceMeters
-    const screenX = mirrored ? 1 - anchorX : anchorX;
-    const ndcX = screenX * 2 - 1;
-    const ndcY = (1 - anchorY) * 2 - 1;
-
-    const worldX = ndcX * distanceMeters * TAN_HALF_FOV * videoAspect;
-    const worldY = ndcY * distanceMeters * TAN_HALF_FOV;
-    const worldZ = -distanceMeters;
+    // Anchor right on the nasal bridge saddle blended with the eye-center line
+    // so the glasses bridge stays locked to the nose across yaw and pitch turns.
+    const anchorX = lmBridgeMid.x * 0.65 + eyeMidX * 0.35;
+    const anchorY = lmBridgeMid.y * 0.65 + eyeMidY * 0.35;
 
     // 3D Head Rotation Quaternion:
     // Prefer MediaPipe's rigid 4x4 facial transformation matrix when available,
@@ -219,7 +197,6 @@ export class FaceTracker {
     const matrixData = result?.facialTransformationMatrixes?.[0]?.data;
     if (matrixData && matrixData.length === 16) {
       this._mat4.fromArray(matrixData);
-      // Detect row-major vs column-major packing defensively
       if (Math.abs(matrixData[11]) > Math.abs(matrixData[14]) + 0.01) {
         this._mat4.transpose();
       }
@@ -242,6 +219,55 @@ export class FaceTracker {
       );
     }
 
+    // Compute exact 2D foreshortening factor along the head's horizontal axis X_head.
+    // Dividing clean 2D screen spans by cosProj eliminates MediaPipe lm.z depth noise on head turns.
+    this._xHead.set(1, 0, 0).applyQuaternion(this._quat);
+    const cosProj = Math.max(0.42, Math.hypot(this._xHead.x, this._xHead.y));
+
+    const span2D = (a, b) => {
+      const dx = (a.x - b.x) * videoAspect;
+      const dy = -(a.y - b.y);
+      return Math.hypot(dx, dy);
+    };
+
+    const eyeCenterSpan2D = Math.max(
+      0.015,
+      Math.hypot((leftEyeCenterX - rightEyeCenterX) * videoAspect, -(leftEyeCenterY - rightEyeCenterY))
+    );
+    const outerEyeSpan2D = Math.max(0.02, span2D(lmLeftOuter, lmRightOuter));
+    const templeSpan2D = Math.max(0.03, span2D(lmTempleLeft, lmTempleRight));
+
+    const trueIpdSpan = eyeCenterSpan2D / cosProj;
+    const trueOuterEyeSpan = outerEyeSpan2D / cosProj;
+    const trueTempleSpan = templeSpan2D / cosProj;
+
+    // Pinhole distance estimate (meters) from foreshortening-corrected IPD & outer-eye spans
+    const distFromIpd = PHYSICAL_IPD_M / (trueIpdSpan * 2 * TAN_HALF_FOV);
+    const distFromOuter = PHYSICAL_OUTER_EYE_WIDTH_M / (trueOuterEyeSpan * 2 * TAN_HALF_FOV);
+    const distanceMeters = THREE.MathUtils.clamp(
+      distFromIpd * 0.55 + distFromOuter * 0.45,
+      0.18,
+      2.2
+    );
+
+    // Dynamic face-width fitting: measure the user's true temple-to-temple width in meters
+    // at distanceMeters and scale the GLB frame (hinge width 0.1368m) to hug their head naturally.
+    const measuredTempleWidthM = trueTempleSpan * (2 * distanceMeters * TAN_HALF_FOV);
+    const faceWidthScale = THREE.MathUtils.clamp(
+      measuredTempleWidthM / MODEL_HINGE_WIDTH_M,
+      0.8,
+      1.24
+    );
+
+    // Map anchor (anchorX, anchorY) from uncropped video space to Three.js world space at z = -distanceMeters
+    const screenX = mirrored ? 1 - anchorX : anchorX;
+    const ndcX = screenX * 2 - 1;
+    const ndcY = (1 - anchorY) * 2 - 1;
+
+    const worldX = ndcX * distanceMeters * TAN_HALF_FOV * videoAspect;
+    const worldY = ndcY * distanceMeters * TAN_HALF_FOV;
+    const worldZ = -distanceMeters;
+
     this._euler.setFromQuaternion(this._quat, 'YXZ');
 
     return {
@@ -257,9 +283,10 @@ export class FaceTracker {
       scale: faceWidthScale,
       metrics: {
         distanceMeters,
-        outerEyeSpan3D,
-        innerEyeSpan3D,
-        faceWidth3D,
+        outerEyeSpan: trueOuterEyeSpan,
+        ipdSpan: trueIpdSpan,
+        faceWidthSpan: trueTempleSpan,
+        noseBridge: { x: lmBridgeTop.x, y: lmBridgeTop.y },
         noseCenter: { x: lmNoseTip.x, y: lmNoseTip.y },
         eyeCenters: {
           right: { x: rightEyeCenterX, y: rightEyeCenterY },
@@ -294,11 +321,6 @@ export class FaceTracker {
     mapPoint(lmForehead, this._pForehead);
     mapPoint(lmChin, this._pChin);
 
-    // Note: when mirrored, subject's right outer eye is on viewer's left and left outer eye is on viewer's right,
-    // so (leftOuter - rightOuter) always points +X (rightward on screen) when unmirrored?
-    // Actually: unmirrored subject faces camera -> subject's right eye is on viewer's left (smaller x),
-    // subject's left eye is on viewer's right (larger x), so (leftOuter - rightOuter) points +X!
-    // When mirrored, subject's left eye flips to smaller x, so (rightOuter - leftOuter) points +X!
     if (mirrored) {
       this._xAxis.subVectors(this._pRightOuter, this._pLeftOuter).normalize();
     } else {

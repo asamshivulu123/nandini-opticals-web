@@ -43,7 +43,7 @@ export class GlassesModelScene {
 
     // Scene & Camera
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(46, 1, 0.05, 10);
+    this.camera = new THREE.PerspectiveCamera(54, 1, 0.05, 10);
     this.camera.position.set(0, 0, 0);
 
     // Studio-grade IBL + soft optical highlights for metallic hinges & clear lenses
@@ -88,16 +88,17 @@ export class GlassesModelScene {
   }
 
   _createHeadOccluder() {
-    // Scaled sphere approximating the cranium behind the bridge/eyes (z <= -0.038m)
+    // Scaled sphere approximating the cranium behind the eyes/temples (front at z = -0.036m)
+    // Narrow enough (0.052m half-width) to keep both temples visible straight-on while hiding the far temple on head turns.
     const geo = new THREE.SphereGeometry(1, 24, 18);
-    geo.scale(0.06, 0.085, 0.072);
+    geo.scale(0.052, 0.084, 0.066);
     const mat = new THREE.MeshBasicMaterial({
       colorWrite: false,
       depthWrite: true,
       side: THREE.FrontSide,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(0, -0.018, -0.11);
+    mesh.position.set(0, -0.018, -0.102);
     mesh.renderOrder = -1;
     return mesh;
   }
@@ -167,7 +168,7 @@ export class GlassesModelScene {
     this.calibrationGroup.scale.setScalar(c.scale);
   }
 
-  resize(width, height, cameraFovDeg = 46) {
+  resize(width, height, cameraFovDeg = 54) {
     if (this.isDisposed || width <= 0 || height <= 0) return;
     this.renderer.setSize(width, height, false);
     this.camera.fov = cameraFovDeg;
@@ -188,6 +189,10 @@ export class GlassesModelScene {
     if (this.isDisposed || !this.modelRoot) return;
 
     if (!trackingResult || !trackingResult.detected) {
+      const nowMs = performance.now();
+      if (this._lastUpdateMs > 0 && nowMs - this._lastUpdateMs > 280) {
+        this.hasTrackingPose = false;
+      }
       this.headRoot.visible = false;
       return;
     }
@@ -219,18 +224,18 @@ export class GlassesModelScene {
     } else {
       const posDelta = this.headRoot.position.distanceTo(this._targetPos);
       const posSpeed = posDelta / Math.max(dt, 1 / 120);
-      const posAlpha = adaptiveAlpha(dt, posSpeed, 11, 28);
+      const posAlpha = adaptiveAlpha(dt, posSpeed, 14, 34);
 
       // Angular difference in radians
       const dot = Math.min(1, Math.abs(this.headRoot.quaternion.dot(this._targetQuat)));
       const angleDelta = 2 * Math.acos(dot);
       const rotSpeed = angleDelta / Math.max(dt, 1 / 120);
-      const rotAlpha = adaptiveAlpha(dt, rotSpeed, 12, 16);
+      const rotAlpha = adaptiveAlpha(dt, rotSpeed, 15, 22);
 
       this.headRoot.position.lerp(this._targetPos, posAlpha);
       this.headRoot.quaternion.slerp(this._targetQuat, rotAlpha);
 
-      const scaleAlpha = adaptiveAlpha(dt, Math.abs(this._targetScale - this._smoothedScale), 6, 12);
+      const scaleAlpha = adaptiveAlpha(dt, Math.abs(this._targetScale - this._smoothedScale), 8, 16);
       this._smoothedScale = THREE.MathUtils.lerp(
         this._smoothedScale,
         this._targetScale,

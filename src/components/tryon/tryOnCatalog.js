@@ -9,12 +9,12 @@
 export const DEFAULT_CALIBRATION = Object.freeze({
   horizontalOffset: 0.0, // meters (-left, +right in mirrored view)
   verticalOffset: 0.0, // meters (-down, +up)
-  depthOffset: 0.012, // meters (+forward toward camera, -closer into nose bridge)
-  scale: 1.0, // uniform multiplier
-  rotationX: 0.04, // radians (slight pantoscopic tilt, realistic eyewear angle)
+  depthOffset: 0.001, // meters (+forward toward camera, -closer into nose bridge)
+  scale: 1.0, // uniform multiplier on top of dynamic face-width fit
+  rotationX: 0.01, // radians (subtle natural pantoscopic tilt)
   rotationY: 0.0, // radians (yaw trim)
   rotationZ: 0.0, // radians (roll trim)
-  bridgeOffsetY: -0.002, // meters (fine-tune bridge resting height on nose)
+  bridgeOffsetY: 0.004, // meters (places pupils in upper-center lens optical zone & bridge on nasal saddle)
 });
 
 export const CALIBRATION_CONTROLS = [
