@@ -12,7 +12,7 @@ const MAX_OFFER_SLIDES = 4;
 function buildEmptyOfferSlide() {
   return {
     id: `offer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    badge: 'Special Offer',
+    badge: '',
     title: '',
     subtitle: '',
     ctaLabel: 'Shop Offer',
@@ -389,9 +389,9 @@ export default function Content() {
               </div>
 
               <ImageFrameEditor
-                label={`Offer Photo ${idx + 1}`}
+                label={`Offer Photo ${idx + 1} (80% Wide Offer Banner)`}
                 value={slide.image}
-                aspectClass="aspect-[21/7]"
+                aspectClass="aspect-[21/6]"
                 uploading={uploadingSlot === `offer-${idx}`}
                 ackText={uploadedAck[`offer-${idx}`] || ''}
                 onChange={(nextMedia) => updateOfferSlide(idx, { image: nextMedia })}
@@ -411,21 +411,21 @@ export default function Content() {
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <input
-                  placeholder="Offer Badge (e.g. 20% OFF)"
+                  placeholder="Optional Badge (e.g. 20% OFF)"
                   value={slide.badge || ''}
                   onChange={(e) => updateOfferSlide(idx, { badge: e.target.value })}
                   className="h-9 rounded-[8px] border border-[#E5E7EB] px-3 text-xs"
                 />
                 <input
-                  placeholder="Offer Title (e.g. Festive Eyewear Sale)"
+                  placeholder="Optional Title (leave blank if text is in photo)"
                   value={slide.title || ''}
                   onChange={(e) => updateOfferSlide(idx, { title: e.target.value })}
                   className="h-9 rounded-[8px] border border-[#E5E7EB] px-3 text-xs"
                 />
                 <input
-                  placeholder="Short Subtitle"
-                  value={slide.subtitle || ''}
-                  onChange={(e) => updateOfferSlide(idx, { subtitle: e.target.value })}
+                  placeholder="Button Text (e.g. Shop Offer)"
+                  value={slide.ctaLabel || ''}
+                  onChange={(e) => updateOfferSlide(idx, { ctaLabel: e.target.value })}
                   className="h-9 rounded-[8px] border border-[#E5E7EB] px-3 text-xs"
                 />
                 <input

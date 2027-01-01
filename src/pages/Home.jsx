@@ -244,7 +244,7 @@ export default function Home() {
 
   return (
     <div className="bg-white">
-      {/* Top Animated Offers Strip (Admin configurable, 3-4 Offer Photos) */}
+      {/* Top Animated Offers Strip (Admin configurable, 80% Offer Photo + Shop Offer CTA) */}
       {offerSlides.length > 0 && activeOfferSlide && (
         <section
           aria-label="Current Offers"
@@ -252,8 +252,8 @@ export default function Home() {
           onMouseLeave={() => setOfferPaused(false)}
           className="border-b border-[#C9A227]/30 bg-gradient-to-r from-[#14213D] via-[#1b2c50] to-[#14213D] text-white"
         >
-          <div className="mx-auto max-w-[1440px] px-4 py-2.5 sm:px-6 lg:px-8">
-            <div className="relative flex items-center justify-between gap-3 overflow-hidden rounded-[12px] border border-white/10 bg-white/5 px-3 py-2 sm:px-4">
+          <div className="mx-auto max-w-[1440px] px-4 py-3 sm:px-6 lg:px-8">
+            <div className="relative flex items-center gap-2.5 overflow-hidden rounded-[14px] border border-white/15 bg-white/5 p-2 sm:gap-3 sm:p-2.5">
               {offerSlides.length > 1 && (
                 <button
                   type="button"
@@ -261,9 +261,9 @@ export default function Home() {
                     setActiveOfferIdx((i) => (i - 1 + offerSlides.length) % offerSlides.length)
                   }
                   aria-label="Previous offer"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
                 >
-                  <ChevronLeft size={16} />
+                  <ChevronLeft size={17} />
                 </button>
               )}
 
@@ -271,50 +271,81 @@ export default function Home() {
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={activeOfferSlide.id || activeOfferIdx}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.3, ease: 'easeOut' }}
-                    className="flex flex-wrap items-center justify-between gap-3"
+                    initial={{ opacity: 0, x: 10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -10 }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    className="flex flex-col items-stretch gap-3 md:flex-row md:items-center"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      {activeOfferSlide.image?.url && (
-                        <div className="h-11 w-24 shrink-0 overflow-hidden rounded-[8px] border border-[#C9A227]/40 bg-white sm:h-12 sm:w-32">
+                    {/* 80% Wide Offer Photo Banner */}
+                    {activeOfferSlide.image?.url ? (
+                      <Link
+                        to={activeOfferSlide.ctaLink || '/products'}
+                        className="block w-full md:w-4/5 overflow-hidden rounded-[10px] border border-[#C9A227]/40 bg-white shadow-sm"
+                      >
+                        <div className="aspect-[16/5] sm:aspect-[21/6] md:h-28 lg:h-32 md:aspect-auto w-full overflow-hidden">
                           <img
                             src={activeOfferSlide.image.url}
-                            alt={activeOfferSlide.title || 'Nandini Opticals Offer'}
+                            alt={activeOfferSlide.title || 'Nandini Opticals Special Offer'}
                             loading="eager"
                             decoding="async"
                             style={getFramedImageStyle(activeOfferSlide.image)}
                             className="h-full w-full"
                           />
                         </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {activeOfferSlide.badge && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#14213D]">
-                              <Sparkles size={10} />
-                              {activeOfferSlide.badge}
-                            </span>
-                          )}
+                      </Link>
+                    ) : (
+                      <div className="flex w-full md:w-4/5 items-center gap-3 rounded-[10px] border border-white/10 bg-white/5 px-4 py-3">
+                        {activeOfferSlide.badge && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#14213D]">
+                            <Sparkles size={10} />
+                            {activeOfferSlide.badge}
+                          </span>
+                        )}
+                        <div className="min-w-0">
                           {activeOfferSlide.title && (
-                            <p className="truncate text-xs font-semibold text-white sm:text-sm">
+                            <p className="truncate text-sm font-semibold text-white">
                               {activeOfferSlide.title}
                             </p>
                           )}
+                          {activeOfferSlide.subtitle && (
+                            <p className="truncate text-xs text-slate-300">
+                              {activeOfferSlide.subtitle}
+                            </p>
+                          )}
                         </div>
-                        {activeOfferSlide.subtitle && (
-                          <p className="mt-0.5 truncate text-[11px] text-slate-300">
-                            {activeOfferSlide.subtitle}
-                          </p>
-                        )}
                       </div>
-                    </div>
+                    )}
 
-                    <div className="flex items-center gap-3">
+                    {/* ~20% Right Side: Shop Offer Button + Slide Indicators */}
+                    <div className="flex w-full flex-row items-center justify-between gap-2 md:w-1/5 md:flex-col md:justify-center md:text-center">
+                      {activeOfferSlide.image?.url &&
+                        (activeOfferSlide.badge || activeOfferSlide.title) && (
+                          <div className="min-w-0 md:w-full">
+                            {activeOfferSlide.badge && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#C9A227]">
+                                <Sparkles size={10} />
+                                {activeOfferSlide.badge}
+                              </span>
+                            )}
+                            {activeOfferSlide.title && (
+                              <p className="mt-0.5 truncate text-xs font-semibold text-white">
+                                {activeOfferSlide.title}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                      <Link
+                        to={activeOfferSlide.ctaLink || '/products'}
+                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[10px] bg-[#C9A227] px-4 py-2 text-xs font-bold text-[#14213D] shadow-sm transition-colors hover:bg-[#d6b136] md:w-full shrink-0"
+                      >
+                        <span>{activeOfferSlide.ctaLabel || 'Shop Offer'}</span>
+                        <ArrowRight size={14} />
+                      </Link>
+
                       {offerSlides.length > 1 && (
-                        <div className="hidden sm:flex items-center gap-1.5">
+                        <div className="flex items-center justify-center gap-1.5">
                           {offerSlides.map((sl, idx) => (
                             <button
                               key={sl.id || idx}
@@ -328,13 +359,6 @@ export default function Home() {
                           ))}
                         </div>
                       )}
-                      <Link
-                        to={activeOfferSlide.ctaLink || '/products'}
-                        className="inline-flex items-center gap-1 rounded-[8px] bg-[#C9A227] px-3 py-1.5 text-xs font-semibold text-[#14213D] hover:bg-[#d6b136] transition-colors shrink-0"
-                      >
-                        {activeOfferSlide.ctaLabel || 'Shop Offer'}
-                        <ArrowRight size={13} />
-                      </Link>
                     </div>
                   </motion.div>
                 </AnimatePresence>
@@ -345,9 +369,9 @@ export default function Home() {
                   type="button"
                   onClick={() => setActiveOfferIdx((i) => (i + 1) % offerSlides.length)}
                   aria-label="Next offer"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
                 >
-                  <ChevronRight size={16} />
+                  <ChevronRight size={17} />
                 </button>
               )}
             </div>
